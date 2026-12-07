@@ -830,11 +830,19 @@ body {
   color: #99f6e4;
 }
 
-/* 3D Globe & Temporal Player (Phase 5) */
+/* 3D Globe & Temporal Player (Phases 5 & 6) */
 .globe-view {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.globe-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .globe-stage {

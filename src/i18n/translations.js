@@ -77,7 +77,6 @@ export const translations = Object.freeze({
     'forecast.echartsUnavailable': 'Biblioteca de gráficos (ECharts) indisponível no momento. Verifique sua conexão e recarregue a página.',
 
     'section.globeTitle': 'Globo 3D — Intensidade de Chuva',
-    'section.globePlaceholder': 'Selecione uma cidade acima para focar no globo 3D e animar a previsão de chuva dos próximos 15 dias.',
 
     'globe.modeSelectorLabel': 'Modo de animação do globo 3D',
     'globe.modeForecastLabel': 'Previsão (15 dias)',
@@ -204,7 +203,6 @@ export const translations = Object.freeze({
     'forecast.echartsUnavailable': 'Chart library (ECharts) is currently unavailable. Check your connection and reload the page.',
 
     'section.globeTitle': '3D Globe — Rainfall Intensity',
-    'section.globePlaceholder': 'Select a city above to fly the 3D globe there and animate the 15-day rain forecast.',
 
     'globe.modeSelectorLabel': '3D globe animation mode',
     'globe.modeForecastLabel': 'Forecast (15 days)',

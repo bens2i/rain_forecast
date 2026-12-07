@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 import { DEFAULT_LANGUAGE, STORAGE_KEYS, SUPPORTED_LANGUAGES } from '../src/config.js';
 import { translations } from '../src/i18n/translations.js';
@@ -67,6 +67,48 @@ describe('i18n dictionary parity and integrity', () => {
     for (const key of keys) {
       assert.ok(key in translations['pt-BR'], `Missing pt-BR translation for HTML key "${key}"`);
       assert.ok(key in translations['en-US'], `Missing en-US translation for HTML key "${key}"`);
+    }
+  });
+
+  it('has identical interpolation placeholders between pt-BR and en-US for every key', () => {
+    const extractPlaceholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    for (const key of Object.keys(translations['pt-BR'])) {
+      const ptTokens = extractPlaceholders(translations['pt-BR'][key]);
+      const enTokens = extractPlaceholders(translations['en-US'][key]);
+      assert.deepEqual(ptTokens, enTokens, `Placeholder mismatch for key "${key}"`);
+    }
+  });
+
+  it('defines every t("...") key referenced across src/**/*.js in both languages', () => {
+    function collectJsFiles(dir) {
+      const files = [];
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          files.push(...collectJsFiles(full));
+        } else if (entry.endsWith('.js')) {
+          files.push(full);
+        }
+      }
+      return files;
+    }
+
+    const jsFiles = collectJsFiles(resolve(process.cwd(), 'src'));
+    const callPattern = /\bt\(\s*['"]([a-zA-Z0-9._-]+)['"]/g;
+    const keys = new Set();
+
+    for (const file of jsFiles) {
+      const source = readFileSync(file, 'utf8');
+      let match;
+      while ((match = callPattern.exec(source)) !== null) {
+        keys.add(match[1]);
+      }
+    }
+
+    assert.ok(keys.size > 0, 'Expected t() calls in src/');
+    for (const key of keys) {
+      assert.ok(key in translations['pt-BR'], `Missing pt-BR translation for JS key "${key}"`);
+      assert.ok(key in translations['en-US'], `Missing en-US translation for JS key "${key}"`);
     }
   });
 });

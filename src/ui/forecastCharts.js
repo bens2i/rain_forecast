@@ -486,12 +486,52 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
     }
   }
 
+  function buildDayMarkLine(dayIndex) {
+    if (
+      !currentForecast ||
+      typeof dayIndex !== 'number' ||
+      dayIndex < 0 ||
+      dayIndex >= currentForecast.dates.length
+    ) {
+      return { silent: true, symbol: 'none', data: [] };
+    }
+    const lang = getLanguage();
+    return {
+      silent: true,
+      symbol: ['none', 'none'],
+      animation: false,
+      lineStyle: {
+        color: '#38bdf8',
+        width: 1.5,
+        type: 'dashed',
+      },
+      label: { show: false },
+      data: [{ xAxis: formatShortDate(currentForecast.dates[dayIndex], lang) }],
+    };
+  }
+
+  function applyChartHighlight() {
+    if (!currentForecast) {
+      return;
+    }
+    const lang = getLanguage();
+    const markLine = buildDayMarkLine(highlightedDayIndex);
+    const gfsName = t('forecast.series.gfs', {}, lang);
+    if (plumeChart) {
+      plumeChart.setOption({ series: [{ name: gfsName, markLine }] });
+    }
+    if (cumulativeChart) {
+      cumulativeChart.setOption({ series: [{ name: gfsName, markLine }] });
+    }
+  }
+
   function applyRowHighlight() {
     const rows = containerEl.querySelectorAll('tbody tr[data-day-index]');
     rows.forEach((row) => {
       const idx = Number(row.dataset.dayIndex);
       row.classList.toggle('is-highlighted', idx === highlightedDayIndex);
     });
+    applyChartHighlight();
   }
 
   function render() {
@@ -670,6 +710,10 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
 
       cumulativeChart = echartsLib.init(cumCanvas);
       cumulativeChart.setOption(buildCumulativeChartOption(currentForecast, lang), true);
+
+      if (highlightedDayIndex >= 0) {
+        applyChartHighlight();
+      }
 
       if (typeof onDaySelect === 'function') {
         plumeChart.on('click', (params) => {

@@ -1,8 +1,9 @@
 /**
- * Application entry point and UI orchestrator (Phases 1–5).
+ * Application entry point and UI orchestrator (Phases 1–6).
  * Coordinates language state, city search autocomplete, selected city card,
- * 3D Globe forecast animation (Globe.gl), 15-day forecast engine & ECharts,
- * 30-day historical verification scorecard (D-1/D-3/D-5), and localized error banner.
+ * 3D Globe animation (Forecast 15d & Observed 30d) synchronized with ECharts,
+ * 15-day forecast engine & consensus table, 30-day historical verification scorecard
+ * (D-1/D-3/D-5), and localized error banner.
  */
 
 import {
@@ -29,7 +30,8 @@ const state = {
   historical: null,
   historicalFromCache: false,
   historicalLoading: false,
-  selectedDayIndex: -1,
+  selectedForecastDayIndex: -1,
+  selectedObservedDayIndex: -1,
   activeError: null,
   retryHandler: null,
 };
@@ -149,13 +151,26 @@ function bootstrap() {
   const languageToggle = createLanguageToggle(langContainer);
 
   let forecastView = null;
+  let scorecardView = null;
+
+  function syncHighlightsForMode(mode, dayIndex) {
+    if (mode === 'observed') {
+      state.selectedObservedDayIndex = dayIndex;
+      scorecardView?.setHighlightedDay(dayIndex);
+      forecastView?.setHighlightedDay(-1);
+    } else {
+      state.selectedForecastDayIndex = dayIndex;
+      forecastView?.setHighlightedDay(dayIndex);
+      scorecardView?.setHighlightedDay(-1);
+    }
+  }
 
   const globeView = createGlobeView(globeContainerEl, {
-    onDayChange(dayIndex) {
-      state.selectedDayIndex = dayIndex;
-      if (forecastView) {
-        forecastView.setHighlightedDay(dayIndex);
-      }
+    onDayChange(dayIndex, mode) {
+      syncHighlightsForMode(mode, dayIndex);
+    },
+    onModeChange(mode, dayIndex) {
+      syncHighlightsForMode(mode, dayIndex);
     },
   });
 
@@ -166,17 +181,20 @@ function bootstrap() {
       }
     },
     onDaySelect(dayIndex) {
-      state.selectedDayIndex = dayIndex;
-      forecastView.setHighlightedDay(dayIndex);
-      globeView.setDayIndex(dayIndex);
+      globeView.setDayIndex(dayIndex, 'forecast');
+      syncHighlightsForMode('forecast', dayIndex);
     },
   });
 
-  const scorecardView = createScorecardView(scorecardContainerEl, {
+  scorecardView = createScorecardView(scorecardContainerEl, {
     onForceRefresh() {
       if (state.selectedCity) {
         loadCityHistorical(state.selectedCity, { forceRefresh: true });
       }
+    },
+    onDaySelect(dayIndex) {
+      globeView.setDayIndex(dayIndex, 'observed');
+      syncHighlightsForMode('observed', dayIndex);
     },
   });
 
@@ -187,8 +205,8 @@ function bootstrap() {
         isLoading: state.forecastLoading,
         city: state.selectedCity,
       });
-      if (state.selectedDayIndex >= 0) {
-        forecastView.setHighlightedDay(state.selectedDayIndex);
+      if (globeView.getMode() === 'forecast' && state.selectedForecastDayIndex >= 0) {
+        forecastView.setHighlightedDay(state.selectedForecastDayIndex);
       }
     } catch (error) {
       state.activeError = error;
@@ -206,6 +224,9 @@ function bootstrap() {
         isLoading: state.historicalLoading,
         city: state.selectedCity,
       });
+      if (globeView.getMode() === 'observed' && state.selectedObservedDayIndex >= 0) {
+        scorecardView.setHighlightedDay(state.selectedObservedDayIndex);
+      }
     } catch (error) {
       state.activeError = error;
       state.retryHandler = state.selectedCity
@@ -241,7 +262,7 @@ function bootstrap() {
       state.forecast = forecast;
       state.forecastFromCache = fromCache;
       state.forecastLoading = false;
-      state.selectedDayIndex = 0;
+      state.selectedForecastDayIndex = 0;
       globeView.setForecastData(forecast, { isLoading: false });
       syncForecastView();
     } catch (error) {
@@ -269,6 +290,7 @@ function bootstrap() {
     historicalAbortController = new AbortController();
 
     state.historicalLoading = true;
+    globeView.setHistoricalData(null, { isLoading: true });
     syncScorecardView();
 
     try {
@@ -280,6 +302,8 @@ function bootstrap() {
       state.historical = historical;
       state.historicalFromCache = fromCache;
       state.historicalLoading = false;
+      state.selectedObservedDayIndex = 0;
+      globeView.setHistoricalData(historical, { isLoading: false });
       syncScorecardView();
     } catch (error) {
       if (error && error.name === 'AbortError') {
@@ -289,6 +313,7 @@ function bootstrap() {
       state.historicalLoading = false;
       state.activeError = error;
       state.retryHandler = () => loadCityHistorical(city, { forceRefresh: true });
+      globeView.setHistoricalData(null, { isLoading: false });
       syncScorecardView();
       renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
     }
@@ -308,7 +333,8 @@ function bootstrap() {
         state.forecastFromCache = false;
         state.historical = null;
         state.historicalFromCache = false;
-        state.selectedDayIndex = -1;
+        state.selectedForecastDayIndex = -1;
+        state.selectedObservedDayIndex = -1;
         renderSelectedCity(citySummaryContentEl);
         globeView.setCity(city);
         loadCityForecast(city);

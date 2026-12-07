@@ -166,9 +166,39 @@ export function createScorecardView(containerEl, { onForceRefresh, onDaySelect }
   let currentLoading = false;
   let currentCity = null;
   let activeLeadDays = VERIFICATION_CONFIG.DEFAULT_LEAD_DAYS;
+  let highlightedDayIndex = -1;
 
   let comparisonChart = null;
   let resizeObserver = null;
+
+  function applyChartHighlight() {
+    if (!comparisonChart || !currentHistorical) {
+      return;
+    }
+    const lang = getLanguage();
+    const observedName = t('scorecard.series.observed', {}, lang);
+    const hasValidDay =
+      typeof highlightedDayIndex === 'number' &&
+      highlightedDayIndex >= 0 &&
+      highlightedDayIndex < currentHistorical.dates.length;
+
+    const markLine = hasValidDay
+      ? {
+          silent: true,
+          symbol: ['none', 'none'],
+          animation: false,
+          lineStyle: {
+            color: '#22d3ee',
+            width: 1.5,
+            type: 'dashed',
+          },
+          label: { show: false },
+          data: [{ xAxis: formatShortDate(currentHistorical.dates[highlightedDayIndex], lang) }],
+        }
+      : { silent: true, symbol: 'none', data: [] };
+
+    comparisonChart.setOption({ series: [{ name: observedName, markLine }] });
+  }
 
   function disposeChart() {
     if (resizeObserver) {
@@ -446,6 +476,9 @@ export function createScorecardView(containerEl, { onForceRefresh, onDaySelect }
     if (echartsLib && typeof echartsLib.init === 'function') {
       comparisonChart = echartsLib.init(chartCanvas);
       comparisonChart.setOption(buildVerificationChartOption(scorecard, lang), true);
+      if (highlightedDayIndex >= 0) {
+        applyChartHighlight();
+      }
 
       if (typeof onDaySelect === 'function') {
         comparisonChart.on('click', (params) => {
@@ -480,6 +513,10 @@ export function createScorecardView(containerEl, { onForceRefresh, onDaySelect }
     },
     rerender() {
       render();
+    },
+    setHighlightedDay(dayIndex) {
+      highlightedDayIndex = typeof dayIndex === 'number' ? dayIndex : -1;
+      applyChartHighlight();
     },
     getActiveLeadDays() {
       return activeLeadDays;
