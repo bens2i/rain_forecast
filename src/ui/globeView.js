@@ -17,9 +17,157 @@ const OSM_TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copy
 const PLAYBACK_INTERVAL_MS = 900;
 const DEFAULT_CENTER = [-15.78, -47.93];
 const DEFAULT_ZOOM = 4;
-const CITY_ZOOM = 10;
+const CITY_ZOOM = 7;
+const OVERLAY_CANVAS_SIZE = 140;
 
 export const GLOBE_MODES = Object.freeze(['forecast', 'observed']);
+
+export function bilinearSample(grid, rows, cols, u, v) {
+  if (!Array.isArray(grid) || grid.length !== rows * cols) {
+    return null;
+  }
+  const x = Math.max(0, Math.min(1, u)) * (cols - 1);
+  const y = Math.max(0, Math.min(1, v)) * (rows - 1);
+
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(cols - 1, x0 + 1);
+  const y1 = Math.min(rows - 1, y0 + 1);
+
+  const tx = x - x0;
+  const ty = y - y0;
+
+  const corners = [
+    { val: grid[y0 * cols + x0], w: (1 - tx) * (1 - ty) },
+    { val: grid[y0 * cols + x1], w: tx * (1 - ty) },
+    { val: grid[y1 * cols + x0], w: (1 - tx) * ty },
+    { val: grid[y1 * cols + x1], w: tx * ty },
+  ].filter((c) => typeof c.val === 'number' && Number.isFinite(c.val));
+
+  if (corners.length === 0) {
+    return null;
+  }
+
+  let wSum = 0;
+  let vSum = 0;
+  for (const c of corners) {
+    wSum += c.w;
+    vSum += c.val * c.w;
+  }
+  return wSum > 0 ? vSum / wSum : corners[0].val;
+}
+
+export function computeEdgeFeather(u, v) {
+  const margin = 0.18;
+  const smoothstep = (edge0, edge1, x) => {
+    const tVal = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return tVal * tVal * (3 - 2 * tVal);
+  };
+  const fx = smoothstep(0, margin, u) * smoothstep(0, margin, 1 - u);
+  const fy = smoothstep(0, margin, v) * smoothstep(0, margin, 1 - v);
+  return fx * fy;
+}
+
+function lerpChannel(a, b, ratio) {
+  return Math.round(a + (b - a) * Math.max(0, Math.min(1, ratio)));
+}
+
+export function computeRainCloudRgba(rainMm, cloudPct, feather = 1) {
+  const safeFeather = Math.max(0, Math.min(1, feather));
+  if (safeFeather <= 0.001) {
+    return [0, 0, 0, 0];
+  }
+
+  // Base cloud blanket (soft translucent slate-white clouds)
+  let r = 203;
+  let g = 213;
+  let b = 225;
+  let a = 0;
+
+  if (typeof cloudPct === 'number' && Number.isFinite(cloudPct) && cloudPct > 28) {
+    const cloudRatio = Math.min(1, (cloudPct - 28) / 72);
+    a = cloudRatio * 0.32;
+  }
+
+  // Precipitation core blended smoothly over clouds
+  if (typeof rainMm === 'number' && Number.isFinite(rainMm) && rainMm >= 0.3) {
+    let rr = 59;
+    let rg = 130;
+    let rb = 246;
+    let ra = 0.18;
+
+    if (rainMm < 5.0) {
+      const k = (rainMm - 0.3) / 4.7;
+      rr = lerpChannel(59, 56, k);
+      rg = lerpChannel(130, 189, k);
+      rb = lerpChannel(246, 248, k);
+      ra = 0.18 + k * 0.36;
+    } else if (rainMm < 20.0) {
+      const k = (rainMm - 5.0) / 15.0;
+      rr = lerpChannel(34, 45, k);
+      rg = lerpChannel(211, 212, k);
+      rb = lerpChannel(238, 191, k);
+      ra = 0.54 + k * 0.2;
+    } else if (rainMm < 40.0) {
+      const k = (rainMm - 20.0) / 20.0;
+      rr = lerpChannel(245, 249, k);
+      rg = lerpChannel(158, 115, k);
+      rb = lerpChannel(11, 22, k);
+      ra = 0.74 + k * 0.12;
+    } else {
+      rr = 239;
+      rg = 68;
+      rb = 68;
+      ra = 0.88;
+    }
+
+    // Alpha-composite precipitation core over base cloud mist
+    const outA = ra + a * (1 - ra);
+    if (outA > 0) {
+      r = Math.round((rr * ra + r * a * (1 - ra)) / outA);
+      g = Math.round((rg * ra + g * a * (1 - ra)) / outA);
+      b = Math.round((rb * ra + b * a * (1 - ra)) / outA);
+      a = outA;
+    }
+  }
+
+  return [r, g, b, Math.round(a * safeFeather * 255)];
+}
+
+function renderRegionalOverlayDataUrl(rainGrid, cloudGrid, rows, cols, size = OVERLAY_CANVAS_SIZE) {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return null;
+  }
+
+  const imageData = ctx.createImageData(size, size);
+  const data = imageData.data;
+
+  for (let py = 0; py < size; py += 1) {
+    const v = py / (size - 1);
+    for (let px = 0; px < size; px += 1) {
+      const u = px / (size - 1);
+      const feather = computeEdgeFeather(u, v);
+      const rain = bilinearSample(rainGrid, rows, cols, u, v);
+      const cloud = bilinearSample(cloudGrid, rows, cols, u, v);
+      const [r, g, b, a] = computeRainCloudRgba(rain, cloud, feather);
+      const idx = (py * size + px) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = a;
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  return canvas.toDataURL('image/png');
+}
 
 export function computeMarkerRadius(mm) {
   if (typeof mm !== 'number' || !Number.isFinite(mm)) {
@@ -164,6 +312,9 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   let activeMode = 'forecast';
   let forecastSeries = null;
   let observedSeries = null;
+  let regionalGrid = null;
+  let regionalOverlayUrls = [];
+  let cloudsLayerEnabled = true;
   let forecastLoading = false;
   let observedLoading = false;
 
@@ -173,6 +324,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   let lastFlownCityId = null;
 
   let leafletMap = null;
+  let rainCloudOverlay = null;
   let circleMarker = null;
   let pulseMarker = null;
   let mapReady = false;
@@ -181,9 +333,14 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   containerEl.className = 'globe-view';
   containerEl.innerHTML = '';
 
-  // Top mode switcher bar (Forecast 15d | Observed 30d)
+  // Top toolbar: Clouds & Rain layer toggle + Mode switcher (Forecast 15d | Observed 30d)
   const topToolbarEl = document.createElement('div');
   topToolbarEl.className = 'globe-toolbar';
+
+  const cloudsToggleBtn = document.createElement('button');
+  cloudsToggleBtn.type = 'button';
+  cloudsToggleBtn.className = 'btn globe-layer-btn is-active';
+  cloudsToggleBtn.setAttribute('aria-pressed', 'true');
 
   const modeGroupEl = document.createElement('div');
   modeGroupEl.className = 'segmented-control globe-mode-group';
@@ -201,6 +358,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
 
   modeGroupEl.appendChild(forecastModeBtn);
   modeGroupEl.appendChild(observedModeBtn);
+  topToolbarEl.appendChild(cloudsToggleBtn);
   topToolbarEl.appendChild(modeGroupEl);
 
   // HUD sits cleanly above the map stage so it never obscures the marker or zoom controls on mobile
@@ -334,6 +492,10 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   }
 
   function clearMapMarkers() {
+    if (rainCloudOverlay && leafletMap) {
+      leafletMap.removeLayer(rainCloudOverlay);
+      rainCloudOverlay = null;
+    }
     if (circleMarker && leafletMap) {
       leafletMap.removeLayer(circleMarker);
       circleMarker = null;
@@ -341,6 +503,60 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
     if (pulseMarker && leafletMap) {
       leafletMap.removeLayer(pulseMarker);
       pulseMarker = null;
+    }
+  }
+
+  function updateRegionalOverlay() {
+    const L = typeof globalThis !== 'undefined' ? globalThis.L : null;
+    if (!leafletMap || !L) {
+      return;
+    }
+
+    const shouldShow =
+      activeMode === 'forecast' &&
+      cloudsLayerEnabled &&
+      regionalGrid &&
+      Array.isArray(regionalGrid.dates) &&
+      regionalGrid.dates.length > 0;
+
+    if (!shouldShow) {
+      if (rainCloudOverlay) {
+        leafletMap.removeLayer(rainCloudOverlay);
+        rainCloudOverlay = null;
+      }
+      return;
+    }
+
+    const idx = Math.max(0, Math.min(dayIndexByMode.forecast, regionalGrid.dates.length - 1));
+    if (!regionalOverlayUrls[idx]) {
+      regionalOverlayUrls[idx] = renderRegionalOverlayDataUrl(
+        regionalGrid.rainGrids[idx],
+        regionalGrid.cloudGrids[idx],
+        regionalGrid.rows,
+        regionalGrid.cols
+      );
+    }
+
+    const dataUrl = regionalOverlayUrls[idx];
+    if (!dataUrl) {
+      return;
+    }
+
+    const { south, north, west, east } = regionalGrid.bounds;
+    const bounds = [
+      [south, west],
+      [north, east],
+    ];
+
+    if (!rainCloudOverlay) {
+      rainCloudOverlay = L.imageOverlay(dataUrl, bounds, {
+        opacity: 0.82,
+        interactive: false,
+        className: 'map-rain-cloud-overlay',
+      }).addTo(leafletMap);
+    } else {
+      rainCloudOverlay.setBounds(bounds);
+      rainCloudOverlay.setUrl(dataUrl);
     }
   }
 
@@ -386,6 +602,11 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
 
     observedModeBtn.classList.toggle('is-active', !isForecast);
     observedModeBtn.setAttribute('aria-pressed', String(!isForecast));
+
+    cloudsToggleBtn.textContent = t('globe.cloudsLayerToggle', {}, lang);
+    cloudsToggleBtn.hidden = !isForecast;
+    cloudsToggleBtn.classList.toggle('is-active', cloudsLayerEnabled);
+    cloudsToggleBtn.setAttribute('aria-pressed', String(cloudsLayerEnabled));
   }
 
   function updatePlayButtonUI() {
@@ -587,6 +808,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
     progressEl.textContent = t('globe.dayProgress', { current: clampedIndex + 1, total }, lang);
 
     updatePlayButtonUI();
+    updateRegionalOverlay();
     updateMapMarkers();
 
     if (notifyParent && typeof onDayChange === 'function') {
@@ -605,6 +827,12 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
       onModeChange(activeMode, dayIndexByMode[activeMode]);
     }
   }
+
+  cloudsToggleBtn.addEventListener('click', () => {
+    cloudsLayerEnabled = !cloudsLayerEnabled;
+    updateModeButtonsUI();
+    updateRegionalOverlay();
+  });
 
   forecastModeBtn.addEventListener('click', () => switchMode('forecast'));
   observedModeBtn.addEventListener('click', () => switchMode('observed'));
@@ -682,6 +910,12 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
         dayIndexByMode.observed = 0;
       }
       updateActiveDayVisuals(false);
+    },
+
+    setRegionalGridData(grid) {
+      regionalGrid = grid || null;
+      regionalOverlayUrls = [];
+      updateRegionalOverlay();
     },
 
     setMode(mode) {

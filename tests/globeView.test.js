@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   GLOBE_MODES,
+  bilinearSample,
   buildForecastGlobeSeries,
   buildObservedGlobeSeries,
   classifyRainIntensity,
+  computeEdgeFeather,
   computeMarkerRadius,
+  computeRainCloudRgba,
 } from '../src/ui/globeView.js';
 import { ForecastApiError } from '../src/services/forecastApi.js';
 
@@ -106,5 +109,26 @@ describe('globeView (2D Leaflet map) rain intensity classification and marker ra
         }),
       /Array length mismatch/
     );
+  });
+
+  it('interpolates 5x5 regional grids smoothly, feathers outer edges to 0, and maps rain/clouds to RGBA', () => {
+    const grid = [0, 10, 20, 30]; // 2x2
+    assert.equal(bilinearSample(grid, 2, 2, 0, 0), 0);
+    assert.equal(bilinearSample(grid, 2, 2, 1, 1), 30);
+    assert.equal(bilinearSample(grid, 2, 2, 0.5, 0.5), 15);
+
+    assert.equal(computeEdgeFeather(0, 0.5), 0);
+    assert.equal(computeEdgeFeather(0.5, 1), 0);
+    assert.equal(computeEdgeFeather(0.5, 0.5), 1);
+
+    const clearSky = computeRainCloudRgba(0, 10, 1);
+    assert.equal(clearSky[3], 0);
+
+    const cloudyDry = computeRainCloudRgba(0, 90, 1);
+    assert.ok(cloudyDry[3] > 0 && cloudyDry[3] < 100);
+
+    const heavyRain = computeRainCloudRgba(35, 95, 1);
+    assert.ok(heavyRain[3] > 180);
+    assert.ok(heavyRain[0] > 200); // warm orange/red channel
   });
 });

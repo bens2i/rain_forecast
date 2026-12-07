@@ -861,8 +861,97 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 10px;
+}
+
+.globe-layer-btn {
+  min-height: 36px;
+}
+
+.globe-layer-btn.is-active {
+  background: var(--accent-primary-soft);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: var(--accent-primary);
+}
+
+.globe-layer-btn[hidden] {
+  display: none;
+}
+
+.map-rain-cloud-overlay {
+  transition: opacity 0.25s ease;
+}
+
+/* Regional Plain-Language Climate Context Card */
+.context-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.context-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.context-card__title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.context-card--high .context-card__title {
+  color: #fbbf24;
+}
+
+.context-card--moderate .context-card__title {
+  color: var(--accent-primary);
+}
+
+.context-card--low .context-card__title {
+  color: #67e8f9;
+}
+
+.context-card__summary {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--text-primary);
+  line-height: 1.55;
+}
+
+.context-card__facts {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.context-card__tip {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border-left: 3px solid var(--accent-primary);
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
+.context-card--high .context-card__tip {
+  border-left-color: #f59e0b;
+}
+
+.context-card__disclaimer {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
 }
 
 .globe-hud {
@@ -1241,7 +1330,13 @@ body {
   }
 
   .globe-toolbar {
-    justify-content: stretch;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .globe-layer-btn {
+    width: 100%;
+    min-height: 40px;
   }
 
   .globe-mode-group {

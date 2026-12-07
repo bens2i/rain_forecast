@@ -1,14 +1,18 @@
 /**
- * Application entry point and UI orchestrator (Phases 1–6).
+ * Application entry point and UI orchestrator.
  * Coordinates language state, city search autocomplete, selected city card,
- * 3D Globe animation (Forecast 15d & Observed 30d) synchronized with ECharts,
- * 15-day forecast engine & consensus table, 30-day historical verification scorecard
- * (D-1/D-3/D-5), and localized error banner.
+ * regional plain-language climate context, 2D Leaflet map with animated cloud/rain
+ * overlay (Forecast 15d & Observed 30d), 15-day forecast ECharts & daily consensus table,
+ * 30-day historical verification scorecard (D-1/D-3/D-5), and localized error banner.
  */
 
+import { analyzeSynopticContext } from './analytics/synopticContext.js';
 import {
   applyTranslations,
   formatCoordinates,
+  formatMm,
+  formatNumber,
+  formatShortDate,
   initLanguage,
   onLanguageChange,
   t,
@@ -16,6 +20,7 @@ import {
 import { ForecastApiError, fetchCityForecast } from './services/forecastApi.js';
 import { GeocodingError } from './services/geocoding.js';
 import { HistoricalApiError, fetchHistoricalVerification } from './services/historicalApi.js';
+import { fetchRegionalGridForecast } from './services/regionalGridApi.js';
 import { createForecastChartsView } from './ui/forecastCharts.js';
 import { createGlobeView } from './ui/globeView.js';
 import { createLanguageToggle } from './ui/languageToggle.js';
@@ -30,6 +35,9 @@ const state = {
   historical: null,
   historicalFromCache: false,
   historicalLoading: false,
+  regionalGrid: null,
+  regionalLoading: false,
+  regionalContext: null,
   selectedForecastDayIndex: -1,
   selectedObservedDayIndex: -1,
   activeError: null,
@@ -38,6 +46,7 @@ const state = {
 
 let forecastAbortController = null;
 let historicalAbortController = null;
+let regionalAbortController = null;
 
 function getErrorMessage(error) {
   if (
@@ -131,6 +140,124 @@ function renderSelectedCity(containerEl) {
   containerEl.appendChild(list);
 }
 
+function renderRegionalContext(containerEl) {
+  containerEl.innerHTML = '';
+
+  if (!state.selectedCity) {
+    containerEl.className = 'placeholder-box';
+    const text = document.createElement('p');
+    text.className = 'placeholder-box__text';
+    text.textContent = t('section.contextPlaceholder');
+    containerEl.appendChild(text);
+    return;
+  }
+
+  if (state.regionalLoading) {
+    containerEl.className = 'placeholder-box';
+    const text = document.createElement('p');
+    text.className = 'placeholder-box__text';
+    text.textContent = t('context.loading');
+    containerEl.appendChild(text);
+    return;
+  }
+
+  if (!state.regionalContext) {
+    containerEl.className = 'placeholder-box';
+    const text = document.createElement('p');
+    text.className = 'placeholder-box__text';
+    text.textContent = t('context.unavailable');
+    containerEl.appendChild(text);
+    return;
+  }
+
+  const { patternKey, severity, stats } = state.regionalContext;
+  containerEl.className = `context-card context-card--${severity}`;
+
+  const header = document.createElement('div');
+  header.className = 'context-card__header';
+
+  const titleEl = document.createElement('h3');
+  titleEl.className = 'context-card__title';
+  titleEl.textContent = t(`context.pattern.${patternKey}.title`);
+
+  const badgeEl = document.createElement('span');
+  badgeEl.className = 'badge badge--cache';
+  badgeEl.textContent = t('context.badgeAuto');
+
+  header.appendChild(titleEl);
+  header.appendChild(badgeEl);
+
+  const summaryEl = document.createElement('p');
+  summaryEl.className = 'context-card__summary';
+  summaryEl.textContent = t(`context.pattern.${patternKey}.summary`);
+
+  const factsList = document.createElement('ul');
+  factsList.className = 'context-card__facts';
+
+  const factStrings = [];
+  factStrings.push(
+    t('context.fact.rainyDays', {
+      days: stats.rainyDays,
+      total: formatMm(stats.totalRainMm),
+    })
+  );
+
+  if (stats.longestWetStreak >= 3 && stats.peakDate && stats.peakRainMm > 0) {
+    factStrings.push(
+      t('context.fact.wetStreak', {
+        streak: stats.longestWetStreak,
+        peak: formatMm(stats.peakRainMm),
+        date: formatShortDate(stats.peakDate),
+      })
+    );
+  } else if (stats.peakDate && stats.peakRainMm >= 1.0) {
+    factStrings.push(
+      t('context.fact.peakOnly', {
+        peak: formatMm(stats.peakRainMm),
+        date: formatShortDate(stats.peakDate),
+      })
+    );
+  }
+
+  if (stats.maxTempDropC >= 4.0 && stats.tempDropDate) {
+    factStrings.push(
+      t('context.fact.tempDrop', {
+        drop: formatNumber(stats.maxTempDropC, 1),
+        date: formatShortDate(stats.tempDropDate),
+      })
+    );
+  }
+
+  if (stats.avgCloudPct !== null && stats.avgHumidityPct !== null) {
+    factStrings.push(
+      t('context.fact.atmosphere', {
+        clouds: formatNumber(stats.avgCloudPct, 0),
+        humidity: formatNumber(stats.avgHumidityPct, 0),
+      })
+    );
+  }
+
+  for (const text of factStrings) {
+    const li = document.createElement('li');
+    li.textContent = text;
+    factsList.appendChild(li);
+  }
+
+  const tipEl = document.createElement('p');
+  tipEl.className = 'context-card__tip';
+  tipEl.textContent = t(`context.pattern.${patternKey}.tip`);
+
+  const disclaimerEl = document.createElement('p');
+  disclaimerEl.className = 'context-card__disclaimer';
+  disclaimerEl.textContent = t('context.disclaimer');
+
+  containerEl.appendChild(header);
+  containerEl.appendChild(summaryEl);
+  containerEl.appendChild(factsList);
+  containerEl.appendChild(tipEl);
+  containerEl.appendChild(disclaimerEl);
+}
+
 function bootstrap() {
   initLanguage();
 
@@ -139,6 +266,7 @@ function bootstrap() {
   const errorMessageEl = document.getElementById('error-banner-message');
   const errorRetryBtnEl = document.getElementById('error-retry-btn');
   const citySummaryContentEl = document.getElementById('city-summary-content');
+  const contextContainerEl = document.getElementById('context-container');
   const globeContainerEl = document.getElementById('globe-container');
   const forecastContainerEl = document.getElementById('forecast-container');
   const scorecardContainerEl = document.getElementById('scorecard-container');
@@ -178,6 +306,7 @@ function bootstrap() {
     onForceRefresh() {
       if (state.selectedCity) {
         loadCityForecast(state.selectedCity, { forceRefresh: true });
+        loadCityRegionalGrid(state.selectedCity, { forceRefresh: true });
       }
     },
     onDaySelect(dayIndex) {
@@ -233,6 +362,45 @@ function bootstrap() {
         ? () => loadCityHistorical(state.selectedCity, { forceRefresh: true })
         : null;
       renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
+    }
+  }
+
+  async function loadCityRegionalGrid(city, { forceRefresh = false } = {}) {
+    if (!city) {
+      return;
+    }
+
+    if (regionalAbortController) {
+      regionalAbortController.abort();
+    }
+    regionalAbortController = new AbortController();
+
+    state.regionalLoading = true;
+    state.regionalGrid = null;
+    state.regionalContext = null;
+    globeView.setRegionalGridData(null);
+    renderRegionalContext(contextContainerEl);
+
+    try {
+      const { regionalGrid } = await fetchRegionalGridForecast(city, {
+        forceRefresh,
+        signal: regionalAbortController.signal,
+      });
+
+      state.regionalGrid = regionalGrid;
+      state.regionalContext = analyzeSynopticContext(city, regionalGrid);
+      state.regionalLoading = false;
+      globeView.setRegionalGridData(regionalGrid);
+      renderRegionalContext(contextContainerEl);
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        return;
+      }
+      state.regionalLoading = false;
+      state.regionalGrid = null;
+      state.regionalContext = null;
+      globeView.setRegionalGridData(null);
+      renderRegionalContext(contextContainerEl);
     }
   }
 
@@ -333,11 +501,14 @@ function bootstrap() {
         state.forecastFromCache = false;
         state.historical = null;
         state.historicalFromCache = false;
+        state.regionalGrid = null;
+        state.regionalContext = null;
         state.selectedForecastDayIndex = -1;
         state.selectedObservedDayIndex = -1;
         renderSelectedCity(citySummaryContentEl);
         globeView.setCity(city);
         loadCityForecast(city);
+        loadCityRegionalGrid(city);
         loadCityHistorical(city);
       },
       onError(error, retryFn) {
@@ -368,6 +539,7 @@ function bootstrap() {
     languageToggle.rerender();
     searchBox.rerender();
     renderSelectedCity(citySummaryContentEl);
+    renderRegionalContext(contextContainerEl);
     globeView.rerender();
     syncForecastView();
     syncScorecardView();
