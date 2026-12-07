@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  GLOBE_MODES,
   buildForecastGlobeSeries,
+  buildObservedGlobeSeries,
   classifyRainIntensity,
   computeColumnAltitude,
 } from '../src/ui/globeView.js';
@@ -83,6 +85,26 @@ describe('globeView rain intensity classification and column altitude scale', ()
           },
         }),
       (err) => err instanceof ForecastApiError && err.code === 'ARRAY_LENGTH_MISMATCH'
+    );
+  });
+
+  it('builds aligned 30-day observed ERA5-Land globe series and rejects length mismatches', () => {
+    assert.deepEqual(GLOBE_MODES, ['forecast', 'observed']);
+
+    const observed = buildObservedGlobeSeries({
+      dates: ['2026-11-03', '2026-11-04', '2026-11-05'],
+      observedMm: [0.0, 14.2, null],
+    });
+    assert.deepEqual(observed.dates, ['2026-11-03', '2026-11-04', '2026-11-05']);
+    assert.deepEqual(observed.valuesMm, [0, 14.2, null]);
+
+    assert.throws(
+      () =>
+        buildObservedGlobeSeries({
+          dates: ['2026-11-03', '2026-11-04'],
+          observedMm: [1.0],
+        }),
+      /Array length mismatch/
     );
   });
 });
