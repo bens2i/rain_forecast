@@ -10,6 +10,8 @@ import {
   computeEdgeFeather,
   computeMarkerRadius,
   computeRainCloudRgba,
+  latToMercatorY,
+  mercatorYToLat,
 } from '../src/ui/globeView.js';
 import { ForecastApiError } from '../src/services/forecastApi.js';
 
@@ -130,5 +132,13 @@ describe('globeView (2D Leaflet map) rain intensity classification and marker ra
     const heavyRain = computeRainCloudRgba(35, 95, 1);
     assert.ok(heavyRain[3] > 180);
     assert.ok(heavyRain[0] > 200); // warm orange/red channel
+  });
+
+  it('converts latitudes to Web Mercator Y and back accurately across continental spans', () => {
+    for (const lat of [-60, -41.09, -23.09, -5.09, 0, 25, 51.51]) {
+      const roundTrip = mercatorYToLat(latToMercatorY(lat));
+      assert.ok(Math.abs(roundTrip - lat) < 1e-6, `Expected ${roundTrip} ≈ ${lat}`);
+    }
+    assert.ok(latToMercatorY(-5) > latToMercatorY(-41));
   });
 });

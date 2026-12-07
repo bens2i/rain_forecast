@@ -26,25 +26,26 @@ function createMemoryStorage() {
   };
 }
 
-describe('regionalGridApi coordinate generation, parsing, and caching', () => {
-  it('generates a North->South, West->East 5x5 coordinate grid centered on the city', () => {
+describe('regionalGridApi continental 9x9 coordinate generation, parsing, and caching', () => {
+  it('generates a North->South, West->East 9x9 continental grid (~4,000 km) centered on the city', () => {
     const grid = buildRegionalGridCoordinates(SAMPLE_CITY.latitude, SAMPLE_CITY.longitude);
-    assert.equal(grid.rows, 5);
-    assert.equal(grid.cols, 5);
-    assert.equal(grid.lats.length, 25);
-    assert.equal(grid.lons.length, 25);
-    // Row 0 is northernmost, row 4 is southernmost
-    assert.ok(grid.lats[0] > grid.lats[24]);
-    // Col 0 is westernmost, col 4 is easternmost
-    assert.ok(grid.lons[0] < grid.lons[4]);
-    // Center point (index 12) matches city
-    assert.equal(grid.lats[12], -23.09);
-    assert.equal(grid.lons[12], -47.22);
-    assert.equal(grid.bounds.north, grid.lats[0]);
-    assert.equal(grid.bounds.south, grid.lats[24]);
+    assert.equal(grid.rows, 9);
+    assert.equal(grid.cols, 9);
+    assert.equal(grid.lats.length, 81);
+    assert.equal(grid.lons.length, 81);
+    // Row 0 is northernmost, row 8 is southernmost
+    assert.ok(grid.lats[0] > grid.lats[80]);
+    // Col 0 is westernmost, col 8 is easternmost
+    assert.ok(grid.lons[0] < grid.lons[8]);
+    // Exact center point (index 40) matches city
+    assert.equal(grid.lats[40], -23.09);
+    assert.equal(grid.lons[40], -47.22);
+    // Spans 36 degrees (+/-18 deg) across the continent
+    assert.equal(Math.round(grid.bounds.north - grid.bounds.south), 36);
+    assert.equal(Math.round(grid.bounds.east - grid.bounds.west), 36);
   });
 
-  it('fetches 25 points in one Open-Meteo request, normalizes grids, and caches for 6h', async () => {
+  it('fetches 81 continental points in one Open-Meteo request, normalizes grids, and caches for 6h', async () => {
     const storage = createMemoryStorage();
     const dates = ['2026-12-07', '2026-12-08', '2026-12-09'];
     let fetchCalls = 0;
@@ -52,12 +53,12 @@ describe('regionalGridApi coordinate generation, parsing, and caching', () => {
     const mockFetch = async (url) => {
       fetchCalls += 1;
       const parsedUrl = new URL(url);
-      assert.equal(parsedUrl.searchParams.get('latitude').split(',').length, 25);
-      assert.equal(parsedUrl.searchParams.get('longitude').split(',').length, 25);
+      assert.equal(parsedUrl.searchParams.get('latitude').split(',').length, 81);
+      assert.equal(parsedUrl.searchParams.get('longitude').split(',').length, 81);
       assert.ok(parsedUrl.searchParams.get('daily').includes('cloud_cover_mean'));
       assert.ok(parsedUrl.searchParams.get('daily').includes('pressure_msl_mean'));
 
-      const payload = Array.from({ length: 25 }, (_, idx) => ({
+      const payload = Array.from({ length: 81 }, (_, idx) => ({
         daily: {
           time: dates,
           precipitation_sum: [idx, idx * 0.5, 0],
@@ -82,8 +83,8 @@ describe('regionalGridApi coordinate generation, parsing, and caching', () => {
     assert.equal(first.fromCache, false);
     assert.equal(fetchCalls, 1);
     assert.equal(first.regionalGrid.rainGrids.length, 3);
-    assert.equal(first.regionalGrid.rainGrids[0].length, 25);
-    assert.equal(first.regionalGrid.centerSeries.rainMm[0], 12);
+    assert.equal(first.regionalGrid.rainGrids[0].length, 81);
+    assert.equal(first.regionalGrid.centerSeries.rainMm[0], 40);
     assert.equal(first.regionalGrid.centerSeries.pressureHpa[0], 1011);
 
     const second = await fetchRegionalGridForecast(SAMPLE_CITY, {

@@ -1,18 +1,18 @@
 /**
- * Regional 5x5 Open-Meteo grid service:
+ * Continental 9x9 Open-Meteo grid service:
  * Fetches daily precipitation, cloud cover, pressure, temperature, wind, and humidity
- * for 25 coordinates (~660 km x 660 km) around the selected city in a single HTTP request,
- * normalized for Leaflet Canvas overlays and regional synoptic context analysis.
+ * for 81 coordinates (~4,000 km x 4,000 km, +/-18 deg) centered on the selected city
+ * in a single HTTP request, normalized for Web Mercator Leaflet overlays and synoptic context.
  */
 
 import { API_ENDPOINTS, CACHE_TTL_MS, FORECAST_CONFIG } from '../config.js';
 import { getCached, setCached } from './cache.js';
 
 export const REGIONAL_GRID_CONFIG = Object.freeze({
-  ROWS: 5,
-  COLS: 5,
-  STEP_DEG: 1.5,
-  CACHE_PREFIX: 'rain_forecast_grid_v1_',
+  ROWS: 9,
+  COLS: 9,
+  STEP_DEG: 4.5,
+  CACHE_PREFIX: 'rain_forecast_grid_v2_',
 });
 
 const DAILY_VARS = Object.freeze([
@@ -64,7 +64,7 @@ export function buildRegionalGridCoordinates(
 
   for (let r = 0; r < rows; r += 1) {
     // Row 0 is northernmost (+halfRows * stepDeg), last row is southernmost (-halfRows * stepDeg).
-    const lat = roundCoord(clamp(centerLat + (halfRows - r) * stepDeg, -85, 85));
+    const lat = roundCoord(clamp(centerLat + (halfRows - r) * stepDeg, -80, 80));
     for (let c = 0; c < cols; c += 1) {
       const lon = roundCoord(clamp(centerLon + (c - halfCols) * stepDeg, -180, 180));
       lats.push(lat);

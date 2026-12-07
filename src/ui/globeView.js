@@ -17,10 +17,20 @@ const OSM_TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copy
 const PLAYBACK_INTERVAL_MS = 900;
 const DEFAULT_CENTER = [-15.78, -47.93];
 const DEFAULT_ZOOM = 4;
-const CITY_ZOOM = 7;
-const OVERLAY_CANVAS_SIZE = 140;
+const CITY_ZOOM = 5;
+const OVERLAY_CANVAS_SIZE = 220;
 
 export const GLOBE_MODES = Object.freeze(['forecast', 'observed']);
+
+export function latToMercatorY(latDeg) {
+  const clamped = Math.max(-85, Math.min(85, latDeg));
+  const rad = (clamped * Math.PI) / 180;
+  return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+}
+
+export function mercatorYToLat(mercY) {
+  return ((2 * Math.atan(Math.exp(mercY)) - Math.PI / 2) * 180) / Math.PI;
+}
 
 export function bilinearSample(grid, rows, cols, u, v) {
   if (!Array.isArray(grid) || grid.length !== rows * cols) {
@@ -58,7 +68,7 @@ export function bilinearSample(grid, rows, cols, u, v) {
 }
 
 export function computeEdgeFeather(u, v) {
-  const margin = 0.18;
+  const margin = 0.12;
   const smoothstep = (edge0, edge1, x) => {
     const tVal = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
     return tVal * tVal * (3 - 2 * tVal);
@@ -134,7 +144,14 @@ export function computeRainCloudRgba(rainMm, cloudPct, feather = 1) {
   return [r, g, b, Math.round(a * safeFeather * 255)];
 }
 
-function renderRegionalOverlayDataUrl(rainGrid, cloudGrid, rows, cols, size = OVERLAY_CANVAS_SIZE) {
+function renderRegionalOverlayDataUrl(
+  rainGrid,
+  cloudGrid,
+  rows,
+  cols,
+  bounds,
+  size = OVERLAY_CANVAS_SIZE
+) {
   if (typeof document === 'undefined') {
     return null;
   }
@@ -149,8 +166,26 @@ function renderRegionalOverlayDataUrl(rainGrid, cloudGrid, rows, cols, size = OV
   const imageData = ctx.createImageData(size, size);
   const data = imageData.data;
 
+  const hasBounds =
+    bounds &&
+    typeof bounds.north === 'number' &&
+    typeof bounds.south === 'number' &&
+    bounds.north > bounds.south;
+
+  const mercNorth = hasBounds ? latToMercatorY(bounds.north) : 0;
+  const mercSouth = hasBounds ? latToMercatorY(bounds.south) : 0;
+  const latSpan = hasBounds ? bounds.north - bounds.south : 1;
+
   for (let py = 0; py < size; py += 1) {
-    const v = py / (size - 1);
+    const screenV = py / (size - 1);
+    // Map Web Mercator pixel Y back to exact geographic latitude so continental clouds align with Leaflet tiles.
+    const v = hasBounds
+      ? Math.max(
+          0,
+          Math.min(1, (bounds.north - mercatorYToLat(mercNorth - screenV * (mercNorth - mercSouth))) / latSpan)
+        )
+      : screenV;
+
     for (let px = 0; px < size; px += 1) {
       const u = px / (size - 1);
       const feather = computeEdgeFeather(u, v);
@@ -533,7 +568,8 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
         regionalGrid.rainGrids[idx],
         regionalGrid.cloudGrids[idx],
         regionalGrid.rows,
-        regionalGrid.cols
+        regionalGrid.cols,
+        regionalGrid.bounds
       );
     }
 
