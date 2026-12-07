@@ -1,8 +1,8 @@
 /**
- * Application entry point and UI orchestrator (Phases 1–4).
+ * Application entry point and UI orchestrator (Phases 1–5).
  * Coordinates language state, city search autocomplete, selected city card,
- * 15-day forecast engine & charts, 30-day historical verification scorecard (D-1/D-3/D-5),
- * and localized error banner.
+ * 3D Globe forecast animation (Globe.gl), 15-day forecast engine & ECharts,
+ * 30-day historical verification scorecard (D-1/D-3/D-5), and localized error banner.
  */
 
 import {
@@ -16,6 +16,7 @@ import { ForecastApiError, fetchCityForecast } from './services/forecastApi.js';
 import { GeocodingError } from './services/geocoding.js';
 import { HistoricalApiError, fetchHistoricalVerification } from './services/historicalApi.js';
 import { createForecastChartsView } from './ui/forecastCharts.js';
+import { createGlobeView } from './ui/globeView.js';
 import { createLanguageToggle } from './ui/languageToggle.js';
 import { createScorecardView } from './ui/scorecardView.js';
 import { createSearchBox } from './ui/searchBox.js';
@@ -136,6 +137,7 @@ function bootstrap() {
   const errorMessageEl = document.getElementById('error-banner-message');
   const errorRetryBtnEl = document.getElementById('error-retry-btn');
   const citySummaryContentEl = document.getElementById('city-summary-content');
+  const globeContainerEl = document.getElementById('globe-container');
   const forecastContainerEl = document.getElementById('forecast-container');
   const scorecardContainerEl = document.getElementById('scorecard-container');
 
@@ -146,7 +148,18 @@ function bootstrap() {
 
   const languageToggle = createLanguageToggle(langContainer);
 
-  const forecastView = createForecastChartsView(forecastContainerEl, {
+  let forecastView = null;
+
+  const globeView = createGlobeView(globeContainerEl, {
+    onDayChange(dayIndex) {
+      state.selectedDayIndex = dayIndex;
+      if (forecastView) {
+        forecastView.setHighlightedDay(dayIndex);
+      }
+    },
+  });
+
+  forecastView = createForecastChartsView(forecastContainerEl, {
     onForceRefresh() {
       if (state.selectedCity) {
         loadCityForecast(state.selectedCity, { forceRefresh: true });
@@ -155,6 +168,7 @@ function bootstrap() {
     onDaySelect(dayIndex) {
       state.selectedDayIndex = dayIndex;
       forecastView.setHighlightedDay(dayIndex);
+      globeView.setDayIndex(dayIndex);
     },
   });
 
@@ -215,6 +229,7 @@ function bootstrap() {
     state.activeError = null;
     state.retryHandler = null;
     renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
+    globeView.setForecastData(null, { isLoading: true });
     syncForecastView();
 
     try {
@@ -227,6 +242,7 @@ function bootstrap() {
       state.forecastFromCache = fromCache;
       state.forecastLoading = false;
       state.selectedDayIndex = 0;
+      globeView.setForecastData(forecast, { isLoading: false });
       syncForecastView();
     } catch (error) {
       if (error && error.name === 'AbortError') {
@@ -236,6 +252,7 @@ function bootstrap() {
       state.forecastLoading = false;
       state.activeError = error;
       state.retryHandler = () => loadCityForecast(city, { forceRefresh: true });
+      globeView.setForecastData(null, { isLoading: false });
       syncForecastView();
       renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
     }
@@ -293,6 +310,7 @@ function bootstrap() {
         state.historicalFromCache = false;
         state.selectedDayIndex = -1;
         renderSelectedCity(citySummaryContentEl);
+        globeView.setCity(city);
         loadCityForecast(city);
         loadCityHistorical(city);
       },
@@ -324,6 +342,7 @@ function bootstrap() {
     languageToggle.rerender();
     searchBox.rerender();
     renderSelectedCity(citySummaryContentEl);
+    globeView.rerender();
     syncForecastView();
     syncScorecardView();
     renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);

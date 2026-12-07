@@ -98,11 +98,9 @@
       </section>
 
       <section class="dashboard-grid">
-        <article class="panel panel--placeholder panel--full" id="globe-panel">
+        <article class="panel panel--full" id="globe-panel">
           <h2 class="panel__title" data-i18n="section.globeTitle"></h2>
-          <div id="globe-container" class="placeholder-box">
-            <p class="placeholder-box__text" data-i18n="section.globePlaceholder"></p>
-          </div>
+          <div id="globe-container"></div>
         </article>
 
         <article class="panel panel--full" id="forecast-panel">
@@ -127,6 +125,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/globe.gl@2.35.1/dist/globe.gl.min.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
