@@ -6,11 +6,11 @@ import {
   buildForecastGlobeSeries,
   buildObservedGlobeSeries,
   classifyRainIntensity,
-  computeColumnAltitude,
+  computeMarkerRadius,
 } from '../src/ui/globeView.js';
 import { ForecastApiError } from '../src/services/forecastApi.js';
 
-describe('globeView rain intensity classification and column altitude scale', () => {
+describe('globeView (2D Leaflet map) rain intensity classification and marker radius scale', () => {
   it('classifies rainfall strictly into the 4 GEMINI.md tiers plus unavailable', () => {
     assert.equal(classifyRainIntensity(0).tier, 'dry');
     assert.equal(classifyRainIntensity(0.1).tier, 'light');
@@ -22,18 +22,18 @@ describe('globeView rain intensity classification and column altitude scale', ()
     assert.equal(classifyRainIntensity(null).tier, 'unavailable');
   });
 
-  it('computes monotonically non-decreasing column altitudes proportional to mm', () => {
+  it('computes monotonically non-decreasing marker radii proportional to mm', () => {
     const samples = [0, 0.2, 2.5, 5.0, 12.0, 20.0, 40.0, 60.0, 120.0];
-    const altitudes = samples.map(computeColumnAltitude);
+    const radii = samples.map(computeMarkerRadius);
 
-    for (let i = 1; i < altitudes.length; i += 1) {
+    for (let i = 1; i < radii.length; i += 1) {
       assert.ok(
-        altitudes[i] >= altitudes[i - 1],
-        `Expected altitude(${samples[i]})=${altitudes[i]} >= altitude(${samples[i - 1]})=${altitudes[i - 1]}`
+        radii[i] >= radii[i - 1],
+        `Expected radius(${samples[i]})=${radii[i]} >= radius(${samples[i - 1]})=${radii[i - 1]}`
       );
     }
-    assert.ok(altitudes[0] > 0);
-    assert.ok(altitudes[altitudes.length - 1] <= 0.6);
+    assert.ok(radii[0] >= 7);
+    assert.ok(radii[radii.length - 1] <= 36);
   });
 
   it('builds aligned 15-day globe forecast series from ensemble consensus with deterministic fallback', () => {

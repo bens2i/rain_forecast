@@ -60,7 +60,7 @@ function getBiasMeta(bias, lang) {
   return { label: t('scorecard.biasNeutral', {}, lang), className: 'bias-tag--neutral' };
 }
 
-export function buildVerificationChartOption(scorecard, lang = getLanguage()) {
+export function buildVerificationChartOption(scorecard, lang = getLanguage(), { compact = false } = {}) {
   if (!scorecard || typeof scorecard !== 'object') {
     throw new TypeError('scorecard is required.');
   }
@@ -107,6 +107,7 @@ export function buildVerificationChartOption(scorecard, lang = getLanguage()) {
     animationDuration: 350,
     tooltip: {
       trigger: 'axis',
+      confine: true,
       backgroundColor: CHART_STYLE.tooltipBg,
       borderColor: CHART_STYLE.tooltipBorder,
       borderWidth: 1,
@@ -128,28 +129,36 @@ export function buildVerificationChartOption(scorecard, lang = getLanguage()) {
       },
     },
     legend: {
+      type: compact ? 'scroll' : 'plain',
       top: 0,
-      textStyle: { color: CHART_STYLE.axisText, fontSize: 11 },
+      textStyle: { color: CHART_STYLE.axisText, fontSize: compact ? 10 : 11 },
+      pageTextStyle: { color: CHART_STYLE.axisText },
+      pageIconColor: '#38bdf8',
+      pageIconInactiveColor: '#475569',
       data: [observedLabel, ...models.map((m) => m.label)],
     },
     grid: {
-      left: 52,
-      right: 18,
-      top: 52,
-      bottom: 32,
+      left: compact ? 40 : 52,
+      right: compact ? 10 : 18,
+      top: compact ? 42 : 52,
+      bottom: compact ? 26 : 32,
     },
     xAxis: {
       type: 'category',
       data: formattedDates,
       axisLine: { lineStyle: { color: CHART_STYLE.axisLine } },
-      axisLabel: { color: CHART_STYLE.axisText, fontSize: 11 },
+      axisLabel: { color: CHART_STYLE.axisText, fontSize: compact ? 10 : 11, hideOverlap: true },
     },
     yAxis: {
       type: 'value',
       name: t('forecast.axis.rainMm', {}, lang),
-      nameTextStyle: { color: CHART_STYLE.axisText, fontSize: 11, padding: [0, 0, 0, 18] },
+      nameTextStyle: {
+        color: CHART_STYLE.axisText,
+        fontSize: compact ? 10 : 11,
+        padding: compact ? [0, 0, 0, 10] : [0, 0, 0, 18],
+      },
       min: 0,
-      axisLabel: { color: CHART_STYLE.axisText, fontSize: 11 },
+      axisLabel: { color: CHART_STYLE.axisText, fontSize: compact ? 10 : 11 },
       splitLine: { lineStyle: { color: CHART_STYLE.splitLine } },
     },
     series,
@@ -474,8 +483,12 @@ export function createScorecardView(containerEl, { onForceRefresh, onDaySelect }
 
     const echartsLib = typeof globalThis !== 'undefined' ? globalThis.echarts : null;
     if (echartsLib && typeof echartsLib.init === 'function') {
+      const isCompact = chartCanvas.clientWidth > 0 && chartCanvas.clientWidth < 520;
       comparisonChart = echartsLib.init(chartCanvas);
-      comparisonChart.setOption(buildVerificationChartOption(scorecard, lang), true);
+      comparisonChart.setOption(
+        buildVerificationChartOption(scorecard, lang, { compact: isCompact }),
+        true
+      );
       if (highlightedDayIndex >= 0) {
         applyChartHighlight();
       }

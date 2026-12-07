@@ -1,35 +1,41 @@
 /**
- * 3D Globe visualization (Phases 5 & 6 — Globe.gl):
- * - Smooth fly-to camera transition to the selected city
- * - 3D precipitation column + pulsating ring scaled by daily rainfall intensity (mm)
+ * Interactive 2D Map visualization (Leaflet + CARTO Dark Matter tiles):
+ * - Smooth fly-to transition to the selected city
+ * - Proportional rainfall circle marker + animated pulsating radar ring + live mm badge
  * - Mode switcher between Forecast (15 days) and Observed (30 days, ERA5-Land)
  * - Temporal playback bar (Play/Pause/Slider) synchronized with forecast & historical charts
- * - In-place bilingual re-rendering without recreating the WebGL context
+ * - Mobile-optimized touch controls and in-place bilingual re-rendering
  */
 
 import { assertMatchingLength } from '../analytics/ensembleStats.js';
 import { formatMm, formatShortDate, getLanguage, t } from '../i18n/i18n.js';
 import { validateDailyForecastSeries } from '../services/forecastApi.js';
 
-const EARTH_NIGHT_TEXTURE = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg';
-const EARTH_TOPOLOGY_TEXTURE = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png';
+const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const DARK_TILE_ATTRIBUTION = '&copy; OpenStreetMap contributors &copy; CARTO';
 
 const PLAYBACK_INTERVAL_MS = 900;
-const FLY_TO_DURATION_MS = 1100;
-const DEFAULT_CAMERA_ALTITUDE = 1.75;
+const DEFAULT_CENTER = [-15.78, -47.93];
+const DEFAULT_ZOOM = 4;
+const CITY_ZOOM = 10;
+
 export const GLOBE_MODES = Object.freeze(['forecast', 'observed']);
 
-export function computeColumnAltitude(mm) {
+export function computeMarkerRadius(mm) {
   if (typeof mm !== 'number' || !Number.isFinite(mm)) {
-    return 0.015;
+    return 7;
   }
   if (mm <= 0) {
-    return 0.025;
+    return 8;
   }
+  // Smooth, strictly non-decreasing radius in pixels (9px to 34px) capped at 60 mm.
   const clamped = Math.min(mm, 60);
-  const scaled = 0.03 + (Math.sqrt(clamped) / Math.sqrt(60)) * 0.52;
-  return Math.round(scaled * 1000) / 1000;
+  const scaled = 9 + (Math.sqrt(clamped) / Math.sqrt(60)) * 25;
+  return Math.round(scaled * 10) / 10;
 }
+
+// Keep alias exported for backwards compatibility with existing imports/tests.
+export const computeColumnAltitude = computeMarkerRadius;
 
 export function classifyRainIntensity(mm) {
   if (typeof mm !== 'number' || !Number.isFinite(mm)) {
@@ -37,10 +43,9 @@ export function classifyRainIntensity(mm) {
       tier: 'unavailable',
       color: '#64748b',
       ringColor: 'rgba(100, 116, 139, 0.35)',
-      altitude: computeColumnAltitude(null),
-      maxRadius: 1.6,
-      propagationSpeed: 0.6,
-      repeatPeriod: 1800,
+      radiusPx: computeMarkerRadius(null),
+      pulsePx: 32,
+      pulseDurationSec: 2.4,
       labelKey: 'globe.intensity.unavailable',
     };
   }
@@ -49,11 +54,10 @@ export function classifyRainIntensity(mm) {
     return {
       tier: 'dry',
       color: '#94a3b8',
-      ringColor: 'rgba(148, 163, 184, 0.55)',
-      altitude: computeColumnAltitude(0),
-      maxRadius: 2.2,
-      propagationSpeed: 0.8,
-      repeatPeriod: 1700,
+      ringColor: 'rgba(148, 163, 184, 0.45)',
+      radiusPx: computeMarkerRadius(0),
+      pulsePx: 36,
+      pulseDurationSec: 2.4,
       labelKey: 'globe.intensity.dry',
     };
   }
@@ -62,11 +66,10 @@ export function classifyRainIntensity(mm) {
     return {
       tier: 'light',
       color: '#3b82f6',
-      ringColor: 'rgba(59, 130, 246, 0.78)',
-      altitude: computeColumnAltitude(mm),
-      maxRadius: 3.4,
-      propagationSpeed: 1.4,
-      repeatPeriod: 1350,
+      ringColor: 'rgba(59, 130, 246, 0.72)',
+      radiusPx: computeMarkerRadius(mm),
+      pulsePx: 54,
+      pulseDurationSec: 1.9,
       labelKey: 'globe.intensity.light',
     };
   }
@@ -75,11 +78,10 @@ export function classifyRainIntensity(mm) {
     return {
       tier: 'moderate',
       color: '#22d3ee',
-      ringColor: 'rgba(34, 211, 238, 0.86)',
-      altitude: computeColumnAltitude(mm),
-      maxRadius: 4.8,
-      propagationSpeed: 2.0,
-      repeatPeriod: 1050,
+      ringColor: 'rgba(34, 211, 238, 0.82)',
+      radiusPx: computeMarkerRadius(mm),
+      pulsePx: 74,
+      pulseDurationSec: 1.5,
       labelKey: 'globe.intensity.moderate',
     };
   }
@@ -87,19 +89,18 @@ export function classifyRainIntensity(mm) {
   const heavyColor = mm >= 45 ? '#ef4444' : mm >= 30 ? '#f97316' : '#f59e0b';
   const heavyRing =
     mm >= 45
-      ? 'rgba(239, 68, 68, 0.95)'
+      ? 'rgba(239, 68, 68, 0.9)'
       : mm >= 30
-        ? 'rgba(249, 115, 22, 0.92)'
-        : 'rgba(245, 158, 11, 0.9)';
+        ? 'rgba(249, 115, 22, 0.88)'
+        : 'rgba(245, 158, 11, 0.86)';
 
   return {
     tier: 'heavy',
     color: heavyColor,
     ringColor: heavyRing,
-    altitude: computeColumnAltitude(mm),
-    maxRadius: 6.4,
-    propagationSpeed: 2.7,
-    repeatPeriod: 800,
+    radiusPx: computeMarkerRadius(mm),
+    pulsePx: 96,
+    pulseDurationSec: 1.15,
     labelKey: 'globe.intensity.heavy',
   };
 }
@@ -146,18 +147,6 @@ export function buildObservedGlobeSeries(historical) {
   return { dates: [...historical.dates], valuesMm };
 }
 
-function instantiateGlobe(GlobeFactory, targetEl) {
-  try {
-    const maybeBuilder = GlobeFactory();
-    if (typeof maybeBuilder === 'function') {
-      return maybeBuilder(targetEl);
-    }
-  } catch {
-    // Fall back to class instantiation below.
-  }
-  return new GlobeFactory(targetEl);
-}
-
 function createPlayIconSvg() {
   return `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"></polygon></svg>`;
 }
@@ -168,7 +157,7 @@ function createPauseIconSvg() {
 
 export function createGlobeView(containerEl, { onDayChange, onModeChange } = {}) {
   if (!containerEl) {
-    throw new Error('Globe container element is required.');
+    throw new Error('Map container element is required.');
   }
 
   let currentCity = null;
@@ -183,8 +172,10 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   let playbackTimer = null;
   let lastFlownCityId = null;
 
-  let globeInstance = null;
-  let webglAvailable = false;
+  let leafletMap = null;
+  let circleMarker = null;
+  let pulseMarker = null;
+  let mapReady = false;
   let resizeObserver = null;
 
   containerEl.className = 'globe-view';
@@ -195,7 +186,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   topToolbarEl.className = 'globe-toolbar';
 
   const modeGroupEl = document.createElement('div');
-  modeGroupEl.className = 'segmented-control';
+  modeGroupEl.className = 'segmented-control globe-mode-group';
   modeGroupEl.setAttribute('role', 'group');
 
   const forecastModeBtn = document.createElement('button');
@@ -212,12 +203,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   modeGroupEl.appendChild(observedModeBtn);
   topToolbarEl.appendChild(modeGroupEl);
 
-  const stageEl = document.createElement('div');
-  stageEl.className = 'globe-stage';
-
-  const canvasHostEl = document.createElement('div');
-  canvasHostEl.className = 'globe-canvas-host';
-
+  // HUD sits cleanly above the map stage so it never obscures the marker or zoom controls on mobile
   const hudEl = document.createElement('div');
   hudEl.className = 'globe-hud';
 
@@ -252,12 +238,17 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   hudEl.appendChild(hudTopEl);
   hudEl.appendChild(hudMetricsEl);
 
+  const stageEl = document.createElement('div');
+  stageEl.className = 'globe-stage';
+
+  const canvasHostEl = document.createElement('div');
+  canvasHostEl.className = 'globe-canvas-host';
+
   const fallbackEl = document.createElement('div');
   fallbackEl.className = 'globe-fallback';
   fallbackEl.hidden = true;
 
   stageEl.appendChild(canvasHostEl);
-  stageEl.appendChild(hudEl);
   stageEl.appendChild(fallbackEl);
 
   const controlsBarEl = document.createElement('div');
@@ -291,6 +282,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
   legendEl.className = 'globe-legend';
 
   containerEl.appendChild(topToolbarEl);
+  containerEl.appendChild(hudEl);
   containerEl.appendChild(stageEl);
   containerEl.appendChild(controlsBarEl);
   containerEl.appendChild(legendEl);
@@ -303,72 +295,53 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
     return activeMode === 'observed' ? observedLoading : forecastLoading;
   }
 
-  function initGlobeInstance() {
-    const GlobeFactory = typeof globalThis !== 'undefined' ? globalThis.Globe : null;
-    if (typeof GlobeFactory !== 'function') {
-      webglAvailable = false;
+  function initMapInstance() {
+    const L = typeof globalThis !== 'undefined' ? globalThis.L : null;
+    if (!L || typeof L.map !== 'function') {
+      mapReady = false;
       fallbackEl.hidden = false;
       return;
     }
 
     try {
-      const width = Math.max(canvasHostEl.clientWidth || 640, 280);
-      const height = Math.max(canvasHostEl.clientHeight || 380, 320);
+      leafletMap = L.map(canvasHostEl, {
+        center: DEFAULT_CENTER,
+        zoom: DEFAULT_ZOOM,
+        zoomControl: true,
+        scrollWheelZoom: false,
+        worldCopyJump: true,
+      });
 
-      globeInstance = instantiateGlobe(GlobeFactory, canvasHostEl)
-        .width(width)
-        .height(height)
-        .backgroundColor('rgba(0,0,0,0)')
-        .globeImageUrl(EARTH_NIGHT_TEXTURE)
-        .bumpImageUrl(EARTH_TOPOLOGY_TEXTURE)
-        .showAtmosphere(true)
-        .atmosphereColor('#38bdf8')
-        .atmosphereAltitude(0.18)
-        .pointLat('lat')
-        .pointLng('lng')
-        .pointAltitude('altitude')
-        .pointColor('color')
-        .pointRadius(0.75)
-        .pointResolution(16)
-        .pointsMerge(false)
-        .pointsTransitionDuration(350)
-        .pointLabel('labelHtml')
-        .ringLat('lat')
-        .ringLng('lng')
-        .ringColor('ringColor')
-        .ringMaxRadius('maxRadius')
-        .ringPropagationSpeed('propagationSpeed')
-        .ringRepeatPeriod('repeatPeriod');
-
-      const controls = typeof globeInstance.controls === 'function' ? globeInstance.controls() : null;
-      if (controls) {
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.08;
-        controls.autoRotate = false;
-      }
-
-      globeInstance.pointOfView({ lat: -15, lng: -48, altitude: 2.35 }, 0);
+      L.tileLayer(DARK_TILE_URL, {
+        attribution: DARK_TILE_ATTRIBUTION,
+        subdomains: 'abcd',
+        maxZoom: 18,
+      }).addTo(leafletMap);
 
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(() => {
-          if (!globeInstance) {
-            return;
-          }
-          const w = canvasHostEl.clientWidth;
-          const h = canvasHostEl.clientHeight;
-          if (w > 0 && h > 0) {
-            globeInstance.width(w).height(h);
-          }
+          leafletMap?.invalidateSize({ animate: false });
         });
         resizeObserver.observe(canvasHostEl);
       }
 
-      webglAvailable = true;
+      mapReady = true;
       fallbackEl.hidden = true;
     } catch {
-      globeInstance = null;
-      webglAvailable = false;
+      leafletMap = null;
+      mapReady = false;
       fallbackEl.hidden = false;
+    }
+  }
+
+  function clearMapMarkers() {
+    if (circleMarker && leafletMap) {
+      leafletMap.removeLayer(circleMarker);
+      circleMarker = null;
+    }
+    if (pulseMarker && leafletMap) {
+      leafletMap.removeLayer(pulseMarker);
+      pulseMarker = null;
     }
   }
 
@@ -447,13 +420,14 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
     }
   }
 
-  function updateGlobeMarkers() {
-    if (!globeInstance) {
+  function updateMapMarkers() {
+    const L = typeof globalThis !== 'undefined' ? globalThis.L : null;
+    if (!leafletMap || !L) {
       return;
     }
 
     if (!currentCity) {
-      globeInstance.pointsData([]).ringsData([]);
+      clearMapMarkers();
       return;
     }
 
@@ -472,33 +446,62 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
         ? t('globe.modeObservedBadge', {}, lang)
         : t('globe.modeForecastLabel', {}, lang);
 
-    const labelHtml = `
-      <div style="background:#0e1628;border:1px solid #354b75;border-radius:8px;padding:8px 10px;color:#eef4ff;font-size:12px;">
-        <div style="font-weight:700;margin-bottom:2px;">${currentCity.name}</div>
-        <div style="color:#9fb0cc;font-size:11px;margin-bottom:2px;">${modeLabel}</div>
-        <div>${formattedDate} · <strong>${formattedMm}</strong></div>
-        <div style="color:${style.color};font-size:11px;">${t(style.labelKey, {}, lang)}</div>
+    const latLng = [currentCity.latitude, currentCity.longitude];
+
+    const pulseIcon = L.divIcon({
+      className: 'map-rain-pulse-wrap',
+      iconSize: [style.pulsePx, style.pulsePx],
+      iconAnchor: [style.pulsePx / 2, style.pulsePx / 2],
+      html: `
+        <div
+          class="map-rain-pulse"
+          style="--pulse-color:${style.color};--pulse-size:${style.pulsePx}px;--pulse-duration:${style.pulseDurationSec}s;"
+        >
+          <span class="map-rain-pulse__ring"></span>
+          <span class="map-rain-pulse__ring map-rain-pulse__ring--delayed"></span>
+          <span class="map-rain-pulse__badge">${formattedMm}</span>
+        </div>
+      `,
+    });
+
+    if (!pulseMarker) {
+      pulseMarker = L.marker(latLng, { icon: pulseIcon, interactive: false, keyboard: false }).addTo(
+        leafletMap
+      );
+    } else {
+      pulseMarker.setLatLng(latLng);
+      pulseMarker.setIcon(pulseIcon);
+    }
+
+    const tooltipHtml = `
+      <div class="map-tooltip">
+        <div class="map-tooltip__city">${currentCity.name}</div>
+        <div class="map-tooltip__mode">${modeLabel}</div>
+        <div class="map-tooltip__value">${formattedDate} · <strong>${formattedMm}</strong></div>
+        <div class="map-tooltip__tier" style="color:${style.color};">${t(style.labelKey, {}, lang)}</div>
       </div>
     `;
 
-    const pointDatum = {
-      lat: currentCity.latitude,
-      lng: currentCity.longitude,
-      altitude: style.altitude,
-      color: style.color,
-      labelHtml,
-    };
-
-    const ringDatum = {
-      lat: currentCity.latitude,
-      lng: currentCity.longitude,
-      ringColor: style.ringColor,
-      maxRadius: style.maxRadius,
-      propagationSpeed: style.propagationSpeed,
-      repeatPeriod: style.repeatPeriod,
-    };
-
-    globeInstance.pointsData([pointDatum]).ringsData([ringDatum]);
+    if (!circleMarker) {
+      circleMarker = L.circleMarker(latLng, {
+        radius: style.radiusPx,
+        color: style.color,
+        weight: 2.5,
+        fillColor: style.color,
+        fillOpacity: 0.42,
+      })
+        .bindTooltip(tooltipHtml, { direction: 'top', offset: [0, -10], className: 'map-tooltip-shell' })
+        .addTo(leafletMap);
+    } else {
+      circleMarker.setLatLng(latLng);
+      circleMarker.setRadius(style.radiusPx);
+      circleMarker.setStyle({
+        color: style.color,
+        fillColor: style.color,
+        fillOpacity: 0.42,
+      });
+      circleMarker.setTooltipContent(tooltipHtml);
+    }
   }
 
   function updateActiveDayVisuals(notifyParent = false) {
@@ -513,7 +516,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
 
     sliderEl.setAttribute('aria-label', t('globe.sliderAriaLabel', {}, lang));
 
-    if (!webglAvailable) {
+    if (!mapReady) {
       fallbackEl.textContent = t('globe.webglFallback', {}, lang);
     }
 
@@ -527,7 +530,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
       sliderEl.value = '0';
       progressEl.textContent = '';
       updatePlayButtonUI();
-      updateGlobeMarkers();
+      updateMapMarkers();
       return;
     }
 
@@ -543,7 +546,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
       sliderEl.value = '0';
       progressEl.textContent = '';
       updatePlayButtonUI();
-      updateGlobeMarkers();
+      updateMapMarkers();
       return;
     }
 
@@ -559,7 +562,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
       sliderEl.value = '0';
       progressEl.textContent = '';
       updatePlayButtonUI();
-      updateGlobeMarkers();
+      updateMapMarkers();
       return;
     }
 
@@ -585,7 +588,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
     progressEl.textContent = t('globe.dayProgress', { current: clampedIndex + 1, total }, lang);
 
     updatePlayButtonUI();
-    updateGlobeMarkers();
+    updateMapMarkers();
 
     if (notifyParent && typeof onDayChange === 'function') {
       onDayChange(clampedIndex, activeMode);
@@ -621,7 +624,7 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
     updateActiveDayVisuals(true);
   });
 
-  initGlobeInstance();
+  initMapInstance();
   renderLegend();
   updateActiveDayVisuals(false);
 
@@ -635,16 +638,12 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
         dayIndexByMode.observed = 0;
       }
 
-      if (city && globeInstance && lastFlownCityId !== city.id) {
+      if (city && leafletMap && lastFlownCityId !== city.id) {
         lastFlownCityId = city.id;
-        globeInstance.pointOfView(
-          {
-            lat: city.latitude,
-            lng: city.longitude,
-            altitude: DEFAULT_CAMERA_ALTITUDE,
-          },
-          FLY_TO_DURATION_MS
-        );
+        leafletMap.flyTo([city.latitude, city.longitude], CITY_ZOOM, {
+          duration: 1.1,
+          easeLinearity: 0.25,
+        });
       }
 
       updateActiveDayVisuals(false);
@@ -719,9 +718,14 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
 
     dispose() {
       stopPlayback();
+      clearMapMarkers();
       if (resizeObserver) {
         resizeObserver.disconnect();
         resizeObserver = null;
+      }
+      if (leafletMap) {
+        leafletMap.remove();
+        leafletMap = null;
       }
     },
   };

@@ -86,7 +86,7 @@ function formatRangeCell(ensemble, index, lang) {
   return `${p10Str}–${p90Str} (${meanStr})`;
 }
 
-export function buildPlumeChartOption(forecast, lang = getLanguage()) {
+export function buildPlumeChartOption(forecast, lang = getLanguage(), { compact = false } = {}) {
   validateDailyForecastSeries(forecast);
 
   const { dates, deterministic, ensembles } = forecast;
@@ -117,6 +117,7 @@ export function buildPlumeChartOption(forecast, lang = getLanguage()) {
     ],
     tooltip: {
       trigger: 'axis',
+      confine: true,
       backgroundColor: CHART_COLORS.tooltipBg,
       borderColor: CHART_COLORS.tooltipBorder,
       borderWidth: 1,
@@ -165,8 +166,12 @@ export function buildPlumeChartOption(forecast, lang = getLanguage()) {
       },
     },
     legend: {
+      type: compact ? 'scroll' : 'plain',
       top: 0,
-      textStyle: { color: CHART_COLORS.axisText, fontSize: 11 },
+      textStyle: { color: CHART_COLORS.axisText, fontSize: compact ? 10 : 11 },
+      pageTextStyle: { color: CHART_COLORS.axisText },
+      pageIconColor: '#38bdf8',
+      pageIconInactiveColor: '#475569',
       data: [
         labels.gefsBand,
         labels.gefsMean,
@@ -178,24 +183,28 @@ export function buildPlumeChartOption(forecast, lang = getLanguage()) {
       ],
     },
     grid: {
-      left: 52,
-      right: 18,
-      top: 56,
-      bottom: 32,
+      left: compact ? 40 : 52,
+      right: compact ? 10 : 18,
+      top: compact ? 42 : 56,
+      bottom: compact ? 26 : 32,
     },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: formattedDates,
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
-      axisLabel: { color: CHART_COLORS.axisText, fontSize: 11 },
+      axisLabel: { color: CHART_COLORS.axisText, fontSize: compact ? 10 : 11, hideOverlap: true },
     },
     yAxis: {
       type: 'value',
       name: t('forecast.axis.rainMm', {}, lang),
-      nameTextStyle: { color: CHART_COLORS.axisText, fontSize: 11, padding: [0, 0, 0, 18] },
+      nameTextStyle: {
+        color: CHART_COLORS.axisText,
+        fontSize: compact ? 10 : 11,
+        padding: compact ? [0, 0, 0, 10] : [0, 0, 0, 18],
+      },
       min: 0,
-      axisLabel: { color: CHART_COLORS.axisText, fontSize: 11 },
+      axisLabel: { color: CHART_COLORS.axisText, fontSize: compact ? 10 : 11 },
       splitLine: { lineStyle: { color: CHART_COLORS.splitLine } },
     },
     series: [
@@ -293,7 +302,7 @@ export function buildPlumeChartOption(forecast, lang = getLanguage()) {
   };
 }
 
-export function buildCumulativeChartOption(forecast, lang = getLanguage()) {
+export function buildCumulativeChartOption(forecast, lang = getLanguage(), { compact = false } = {}) {
   validateDailyForecastSeries(forecast);
 
   const { dates, deterministic, ensembles } = forecast;
@@ -318,6 +327,7 @@ export function buildCumulativeChartOption(forecast, lang = getLanguage()) {
     animationDuration: 350,
     tooltip: {
       trigger: 'axis',
+      confine: true,
       backgroundColor: CHART_COLORS.tooltipBg,
       borderColor: CHART_COLORS.tooltipBorder,
       borderWidth: 1,
@@ -336,29 +346,37 @@ export function buildCumulativeChartOption(forecast, lang = getLanguage()) {
       },
     },
     legend: {
+      type: compact ? 'scroll' : 'plain',
       top: 0,
-      textStyle: { color: CHART_COLORS.axisText, fontSize: 11 },
+      textStyle: { color: CHART_COLORS.axisText, fontSize: compact ? 10 : 11 },
+      pageTextStyle: { color: CHART_COLORS.axisText },
+      pageIconColor: '#38bdf8',
+      pageIconInactiveColor: '#475569',
       data: [labels.gefsMean, labels.ecmwfEpsMean, labels.gfs, labels.ecmwfIfs, labels.ecmwfAifs],
     },
     grid: {
-      left: 52,
-      right: 18,
-      top: 56,
-      bottom: 32,
+      left: compact ? 40 : 52,
+      right: compact ? 10 : 18,
+      top: compact ? 42 : 56,
+      bottom: compact ? 26 : 32,
     },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: formattedDates,
       axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
-      axisLabel: { color: CHART_COLORS.axisText, fontSize: 11 },
+      axisLabel: { color: CHART_COLORS.axisText, fontSize: compact ? 10 : 11, hideOverlap: true },
     },
     yAxis: {
       type: 'value',
       name: t('forecast.axis.cumulativeMm', {}, lang),
-      nameTextStyle: { color: CHART_COLORS.axisText, fontSize: 11, padding: [0, 0, 0, 26] },
+      nameTextStyle: {
+        color: CHART_COLORS.axisText,
+        fontSize: compact ? 10 : 11,
+        padding: compact ? [0, 0, 0, 14] : [0, 0, 0, 26],
+      },
       min: 0,
-      axisLabel: { color: CHART_COLORS.axisText, fontSize: 11 },
+      axisLabel: { color: CHART_COLORS.axisText, fontSize: compact ? 10 : 11 },
       splitLine: { lineStyle: { color: CHART_COLORS.splitLine } },
     },
     series: [
@@ -705,11 +723,15 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
 
     const echartsLib = typeof globalThis !== 'undefined' ? globalThis.echarts : null;
     if (echartsLib && typeof echartsLib.init === 'function') {
+      const isCompact = plumeCanvas.clientWidth > 0 && plumeCanvas.clientWidth < 520;
       plumeChart = echartsLib.init(plumeCanvas);
-      plumeChart.setOption(buildPlumeChartOption(currentForecast, lang), true);
+      plumeChart.setOption(buildPlumeChartOption(currentForecast, lang, { compact: isCompact }), true);
 
       cumulativeChart = echartsLib.init(cumCanvas);
-      cumulativeChart.setOption(buildCumulativeChartOption(currentForecast, lang), true);
+      cumulativeChart.setOption(
+        buildCumulativeChartOption(currentForecast, lang, { compact: isCompact }),
+        true
+      );
 
       if (highlightedDayIndex >= 0) {
         applyChartHighlight();
