@@ -6,6 +6,7 @@ import {
   computeModelVerificationMetrics,
   computeVerificationWindow,
 } from '../src/analytics/verification.js';
+import { buildVerificationChartOption } from '../src/ui/scorecardView.js';
 
 describe('verification window calculation (30 days ending at today - 5)', () => {
   it('computes exact 30-day consolidated ERA5-Land window', () => {
@@ -132,5 +133,30 @@ describe('buildVerificationScorecard sorting and lead-day validation', () => {
         }),
       /Invalid leadDays/
     );
+  });
+
+  it('builds localized Observed vs Predicted ECharts options for pt-BR and en-US', () => {
+    const dates = ['2026-11-03', '2026-11-04'];
+    const scorecard = buildVerificationScorecard({
+      leadDays: 3,
+      startDate: '2026-11-03',
+      endDate: '2026-11-04',
+      dates,
+      observedMm: [0.0, 12.4],
+      modelPredictions: [
+        { modelKey: 'ecmwf_ifs', label: 'ECMWF IFS', predictedMm: [0.5, 10.2] },
+        { modelKey: 'gfs', label: 'GFS', predictedMm: [1.0, 8.0] },
+      ],
+    });
+
+    const ptOpt = buildVerificationChartOption(scorecard, 'pt-BR');
+    assert.deepEqual(ptOpt.xAxis.data, ['03/11', '04/11']);
+    assert.equal(ptOpt.series[0].name, 'Realizado (ERA5-Land)');
+    assert.equal(ptOpt.series[0].type, 'bar');
+    assert.equal(ptOpt.series.length, 3);
+
+    const enOpt = buildVerificationChartOption(scorecard, 'en-US');
+    assert.deepEqual(enOpt.xAxis.data, ['11/03', '11/04']);
+    assert.equal(enOpt.series[0].name, 'Observed (ERA5-Land)');
   });
 });

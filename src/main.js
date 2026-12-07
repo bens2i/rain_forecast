@@ -1,8 +1,8 @@
 /**
- * Application entry point and UI orchestrator (Phases 1–3).
+ * Application entry point and UI orchestrator (Phases 1–4).
  * Coordinates language state, city search autocomplete, selected city card,
- * 15-day forecast data engine (with 6h cache), ECharts visualizations,
- * daily probability consensus table, and error banner.
+ * 15-day forecast engine & charts, 30-day historical verification scorecard (D-1/D-3/D-5),
+ * and localized error banner.
  */
 
 import {
@@ -14,8 +14,10 @@ import {
 } from './i18n/i18n.js';
 import { ForecastApiError, fetchCityForecast } from './services/forecastApi.js';
 import { GeocodingError } from './services/geocoding.js';
+import { HistoricalApiError, fetchHistoricalVerification } from './services/historicalApi.js';
 import { createForecastChartsView } from './ui/forecastCharts.js';
 import { createLanguageToggle } from './ui/languageToggle.js';
+import { createScorecardView } from './ui/scorecardView.js';
 import { createSearchBox } from './ui/searchBox.js';
 
 const state = {
@@ -23,15 +25,23 @@ const state = {
   forecast: null,
   forecastFromCache: false,
   forecastLoading: false,
+  historical: null,
+  historicalFromCache: false,
+  historicalLoading: false,
   selectedDayIndex: -1,
   activeError: null,
   retryHandler: null,
 };
 
 let forecastAbortController = null;
+let historicalAbortController = null;
 
 function getErrorMessage(error) {
-  if (error instanceof GeocodingError || error instanceof ForecastApiError) {
+  if (
+    error instanceof GeocodingError ||
+    error instanceof ForecastApiError ||
+    error instanceof HistoricalApiError
+  ) {
     if (error.code === 'RATE_LIMIT') {
       return t('error.rateLimit');
     }
@@ -127,6 +137,7 @@ function bootstrap() {
   const errorRetryBtnEl = document.getElementById('error-retry-btn');
   const citySummaryContentEl = document.getElementById('city-summary-content');
   const forecastContainerEl = document.getElementById('forecast-container');
+  const scorecardContainerEl = document.getElementById('scorecard-container');
 
   const searchInputEl = document.getElementById('city-search-input');
   const searchClearBtnEl = document.getElementById('city-search-clear');
@@ -147,6 +158,14 @@ function bootstrap() {
     },
   });
 
+  const scorecardView = createScorecardView(scorecardContainerEl, {
+    onForceRefresh() {
+      if (state.selectedCity) {
+        loadCityHistorical(state.selectedCity, { forceRefresh: true });
+      }
+    },
+  });
+
   function syncForecastView() {
     try {
       forecastView.render(state.forecast, {
@@ -161,6 +180,22 @@ function bootstrap() {
       state.activeError = error;
       state.retryHandler = state.selectedCity
         ? () => loadCityForecast(state.selectedCity, { forceRefresh: true })
+        : null;
+      renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
+    }
+  }
+
+  function syncScorecardView() {
+    try {
+      scorecardView.render(state.historical, {
+        fromCache: state.historicalFromCache,
+        isLoading: state.historicalLoading,
+        city: state.selectedCity,
+      });
+    } catch (error) {
+      state.activeError = error;
+      state.retryHandler = state.selectedCity
+        ? () => loadCityHistorical(state.selectedCity, { forceRefresh: true })
         : null;
       renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
     }
@@ -206,6 +241,42 @@ function bootstrap() {
     }
   }
 
+  async function loadCityHistorical(city, { forceRefresh = false } = {}) {
+    if (!city) {
+      return;
+    }
+
+    if (historicalAbortController) {
+      historicalAbortController.abort();
+    }
+    historicalAbortController = new AbortController();
+
+    state.historicalLoading = true;
+    syncScorecardView();
+
+    try {
+      const { historical, fromCache } = await fetchHistoricalVerification(city, {
+        forceRefresh,
+        signal: historicalAbortController.signal,
+      });
+
+      state.historical = historical;
+      state.historicalFromCache = fromCache;
+      state.historicalLoading = false;
+      syncScorecardView();
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        return;
+      }
+
+      state.historicalLoading = false;
+      state.activeError = error;
+      state.retryHandler = () => loadCityHistorical(city, { forceRefresh: true });
+      syncScorecardView();
+      renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
+    }
+  }
+
   const searchBox = createSearchBox(
     {
       inputEl: searchInputEl,
@@ -218,9 +289,12 @@ function bootstrap() {
         state.selectedCity = city;
         state.forecast = null;
         state.forecastFromCache = false;
+        state.historical = null;
+        state.historicalFromCache = false;
         state.selectedDayIndex = -1;
         renderSelectedCity(citySummaryContentEl);
         loadCityForecast(city);
+        loadCityHistorical(city);
       },
       onError(error, retryFn) {
         state.activeError = error;
@@ -251,6 +325,7 @@ function bootstrap() {
     searchBox.rerender();
     renderSelectedCity(citySummaryContentEl);
     syncForecastView();
+    syncScorecardView();
     renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
   }
 
