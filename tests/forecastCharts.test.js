@@ -71,9 +71,12 @@ describe('forecastCharts pure builders and i18n reactivity', () => {
     assert.equal(enCum.yAxis.name, 'Cumulative (mm)');
   });
 
-  it('builds daily consensus table rows with averaged ensemble probabilities and preserves nulls', () => {
+  it('builds daily consensus table rows with expected mm, averaged probabilities, and preserves nulls', () => {
     const rows = buildDailyTableRows(SAMPLE_FORECAST);
     assert.equal(rows.length, 3);
+    assert.equal(rows[0].expectedMm, 0.45); // avg(0.5, 0.4)
+    assert.equal(rows[1].expectedMm, 4.4); // avg(4.0, 4.8)
+    assert.equal(rows[2].expectedMm, 10); // avg(9.0, 11.0)
     assert.equal(rows[0].prob1mm, 29); // avg(30, 28)
     assert.equal(rows[0].prob5mm, 4.5); // avg(5, 4)
     assert.equal(rows[1].prob1mm, 87.5); // avg(85, 90)

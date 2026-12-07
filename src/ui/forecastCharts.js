@@ -440,25 +440,47 @@ export function buildDailyTableRows(forecast) {
   const { dates, deterministic, ensembles } = forecast;
   const consensus = computeConsensusProbabilities(dates, [ensembles.gefs, ensembles.ecmwf_eps]);
 
-  return dates.map((date, idx) => ({
-    index: idx,
-    date,
-    prob1mm: consensus.prob1mm[idx],
-    prob5mm: consensus.prob5mm[idx],
-    gefs: {
-      mean: ensembles.gefs.mean[idx],
-      p10: ensembles.gefs.p10[idx],
-      p90: ensembles.gefs.p90[idx],
-    },
-    ecmwf_eps: {
-      mean: ensembles.ecmwf_eps.mean[idx],
-      p10: ensembles.ecmwf_eps.p10[idx],
-      p90: ensembles.ecmwf_eps.p90[idx],
-    },
-    gfs: deterministic.gfs[idx],
-    ecmwf_ifs: deterministic.ecmwf_ifs[idx],
-    ecmwf_aifs: deterministic.ecmwf_aifs[idx],
-  }));
+  return dates.map((date, idx) => {
+    const ensembleMeans = [ensembles.gefs.mean[idx], ensembles.ecmwf_eps.mean[idx]].filter(
+      (v) => typeof v === 'number' && Number.isFinite(v)
+    );
+    let expectedMm = null;
+    if (ensembleMeans.length > 0) {
+      const avg = ensembleMeans.reduce((a, b) => a + b, 0) / ensembleMeans.length;
+      expectedMm = Math.round((avg + Number.EPSILON) * 100) / 100;
+    } else {
+      const detValues = [
+        deterministic.ecmwf_ifs[idx],
+        deterministic.gfs[idx],
+        deterministic.ecmwf_aifs[idx],
+      ].filter((v) => typeof v === 'number' && Number.isFinite(v));
+      if (detValues.length > 0) {
+        const avg = detValues.reduce((a, b) => a + b, 0) / detValues.length;
+        expectedMm = Math.round((avg + Number.EPSILON) * 100) / 100;
+      }
+    }
+
+    return {
+      index: idx,
+      date,
+      expectedMm,
+      prob1mm: consensus.prob1mm[idx],
+      prob5mm: consensus.prob5mm[idx],
+      gefs: {
+        mean: ensembles.gefs.mean[idx],
+        p10: ensembles.gefs.p10[idx],
+        p90: ensembles.gefs.p90[idx],
+      },
+      ecmwf_eps: {
+        mean: ensembles.ecmwf_eps.mean[idx],
+        p10: ensembles.ecmwf_eps.p10[idx],
+        p90: ensembles.ecmwf_eps.p90[idx],
+      },
+      gfs: deterministic.gfs[idx],
+      ecmwf_ifs: deterministic.ecmwf_ifs[idx],
+      ecmwf_aifs: deterministic.ecmwf_aifs[idx],
+    };
+  });
 }
 
 function getProbabilityTierClass(prob) {
@@ -790,6 +812,7 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
     const headRow = document.createElement('tr');
     const columnKeys = [
       'forecast.col.date',
+      'forecast.col.expectedMm',
       'forecast.col.prob1mm',
       'forecast.col.prob5mm',
       'forecast.col.gefsRange',
@@ -829,6 +852,11 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
       dateTd.className = 'is-mono is-strong';
       dateTd.textContent = formatShortDate(row.date, lang);
       tr.appendChild(dateTd);
+
+      const expectedTd = document.createElement('td');
+      expectedTd.className = 'is-mono is-strong is-expected-mm';
+      expectedTd.textContent = formatMm(row.expectedMm, lang);
+      tr.appendChild(expectedTd);
 
       for (const prob of [row.prob1mm, row.prob5mm]) {
         const td = document.createElement('td');

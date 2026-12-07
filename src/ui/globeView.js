@@ -11,8 +11,8 @@ import { assertMatchingLength } from '../analytics/ensembleStats.js';
 import { formatMm, formatShortDate, getLanguage, t } from '../i18n/i18n.js';
 import { validateDailyForecastSeries } from '../services/forecastApi.js';
 
-const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const DARK_TILE_ATTRIBUTION = '&copy; OpenStreetMap contributors &copy; CARTO';
+const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
 const PLAYBACK_INTERVAL_MS = 900;
 const DEFAULT_CENTER = [-15.78, -47.93];
@@ -312,9 +312,8 @@ export function createGlobeView(containerEl, { onDayChange, onModeChange } = {})
         worldCopyJump: true,
       });
 
-      L.tileLayer(DARK_TILE_URL, {
-        attribution: DARK_TILE_ATTRIBUTION,
-        subdomains: 'abcd',
+      L.tileLayer(OSM_TILE_URL, {
+        attribution: OSM_TILE_ATTRIBUTION,
         maxZoom: 18,
       }).addTo(leafletMap);
 

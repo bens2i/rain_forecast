@@ -679,6 +679,10 @@ body {
   color: var(--text-primary);
 }
 
+.data-table td.is-expected-mm {
+  color: var(--accent-primary);
+}
+
 .prob-pill {
   display: inline-flex;
   align-items: center;
@@ -930,9 +934,13 @@ body {
 }
 
 /* Leaflet Dark Theme Overrides */
-.globe-canvas-host .leaflet-container {
+.globe-canvas-host.leaflet-container {
   background: #0a101d;
   font-family: var(--font-sans);
+}
+
+.globe-canvas-host .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(92%) saturate(75%);
 }
 
 .globe-canvas-host .leaflet-control-zoom a {
