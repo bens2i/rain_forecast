@@ -7,6 +7,125 @@
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="app-header__brand">
+        <div class="app-header__icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
+            <path d="M8 19v1"></path>
+            <path d="M8 14v1"></path>
+            <path d="M16 19v1"></path>
+            <path d="M16 14v1"></path>
+            <path d="M12 21v1"></path>
+            <path d="M12 16v1"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="app-header__title" data-i18n="app.title"></h1>
+          <p class="app-header__subtitle" data-i18n="app.subtitle"></p>
+        </div>
+      </div>
+
+      <div id="language-toggle-container" class="app-header__controls"></div>
+    </header>
+
+    <div id="error-banner" class="error-banner" role="alert" hidden>
+      <div class="error-banner__content">
+        <strong class="error-banner__title" data-i18n="error.bannerTitle"></strong>
+        <p id="error-banner-message" class="error-banner__message"></p>
+      </div>
+      <button id="error-retry-btn" type="button" class="btn btn--retry" data-i18n="error.retry"></button>
+    </div>
+
+    <main class="app-main">
+      <section class="top-grid">
+        <article class="panel search-panel">
+          <h2 class="panel__title" data-i18n="search.sectionTitle"></h2>
+          <label for="city-search-input" class="sr-only" data-i18n="search.label"></label>
+
+          <div class="search-input-wrap">
+            <span class="search-input__icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+            </span>
+
+            <input
+              id="city-search-input"
+              class="search-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="city-search-dropdown"
+              data-i18n-placeholder="search.placeholder"
+              data-i18n-aria-label="search.label"
+            />
+
+            <button
+              id="city-search-clear"
+              class="search-clear-btn"
+              type="button"
+              hidden
+              data-i18n-aria-label="search.clear"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <ul
+              id="city-search-dropdown"
+              class="search-dropdown"
+              role="listbox"
+              hidden
+              data-i18n-aria-label="search.suggestionsAriaLabel"
+            ></ul>
+          </div>
+
+          <p id="city-search-status" class="search-status" aria-live="polite"></p>
+        </article>
+
+        <article class="panel city-panel" id="city-summary-panel">
+          <h2 class="panel__title" data-i18n="city.sectionTitle"></h2>
+          <div id="city-summary-content" class="city-summary"></div>
+        </article>
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="panel panel--placeholder" id="globe-panel">
+          <h2 class="panel__title" data-i18n="section.globeTitle"></h2>
+          <div id="globe-container" class="placeholder-box">
+            <p class="placeholder-box__text" data-i18n="section.globePlaceholder"></p>
+          </div>
+        </article>
+
+        <article class="panel panel--placeholder" id="forecast-panel">
+          <h2 class="panel__title" data-i18n="section.forecastTitle"></h2>
+          <div id="forecast-container" class="placeholder-box">
+            <p class="placeholder-box__text" data-i18n="section.forecastPlaceholder"></p>
+          </div>
+        </article>
+
+        <article class="panel panel--placeholder panel--full" id="scorecard-panel">
+          <h2 class="panel__title" data-i18n="section.scorecardTitle"></h2>
+          <div id="scorecard-container" class="placeholder-box">
+            <p class="placeholder-box__text" data-i18n="section.scorecardPlaceholder"></p>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p data-i18n="app.footer"></p>
+    </footer>
+  </div>
+
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

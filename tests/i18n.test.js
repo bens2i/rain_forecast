@@ -1,5 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { DEFAULT_LANGUAGE, STORAGE_KEYS, SUPPORTED_LANGUAGES } from '../src/config.js';
 import { translations } from '../src/i18n/translations.js';
@@ -51,6 +53,21 @@ describe('i18n dictionary parity and integrity', () => {
     assert.equal(translations['pt-BR']['search.placeholder'], 'Digite o nome da cidade...');
     assert.equal(translations['en-US']['app.title'], 'Rain Forecast — 15 Days');
     assert.equal(translations['en-US']['search.placeholder'], 'Type a city name...');
+  });
+
+  it('defines every data-i18n* key referenced in index.html in both languages', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    const attrPattern = /data-i18n(?:-[a-z-]+)?="([^"]+)"/g;
+    const keys = new Set();
+    let match;
+    while ((match = attrPattern.exec(html)) !== null) {
+      keys.add(match[1]);
+    }
+    assert.ok(keys.size > 0, 'index.html should reference data-i18n keys');
+    for (const key of keys) {
+      assert.ok(key in translations['pt-BR'], `Missing pt-BR translation for HTML key "${key}"`);
+      assert.ok(key in translations['en-US'], `Missing en-US translation for HTML key "${key}"`);
+    }
   });
 });
 
