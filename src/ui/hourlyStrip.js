@@ -165,10 +165,39 @@ export function createHourlyStripView(containerEl) {
     const firstCardByDate = new Map();
     const tabBtnByDate = new Map();
 
-    // Horizontal strip with visible bottom scrollbar
+    // Horizontal strip with visible bottom scrollbar + synced tactile range scrubber
     const strip = document.createElement('div');
     strip.className = 'hourly-strip';
     strip.setAttribute('role', 'list');
+
+    const scrubberEl = document.createElement('input');
+    scrubberEl.type = 'range';
+    scrubberEl.className = 'hourly-scrubber';
+    scrubberEl.min = '0';
+    scrubberEl.max = '1000';
+    scrubberEl.value = '0';
+    scrubberEl.setAttribute('aria-label', t('hourly.scrubberAriaLabel', {}, lang));
+
+    function setActiveDayTab(dateIso, { scrollTabIntoView = false } = {}) {
+      for (const [d, el] of tabBtnByDate.entries()) {
+        const isActive = d === dateIso;
+        el.classList.toggle('is-active', isActive);
+        if (isActive && scrollTabIntoView && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+        }
+      }
+    }
+
+    function syncScrubberFromStrip() {
+      const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      if (maxScroll <= 0) {
+        scrubberEl.value = '0';
+        scrubberEl.disabled = true;
+        return;
+      }
+      scrubberEl.disabled = false;
+      scrubberEl.value = String(Math.round((strip.scrollLeft / maxScroll) * 1000));
+    }
 
     uniqueDates.forEach((dateIso, idx) => {
       const tab = document.createElement('button');
@@ -179,13 +208,14 @@ export function createHourlyStripView(containerEl) {
       }
       tab.textContent = getShortDayLabel(dateIso, currentHourly.currentDate, lang);
       tab.addEventListener('click', () => {
-        for (const [d, el] of tabBtnByDate.entries()) {
-          el.classList.toggle('is-active', d === dateIso);
-        }
+        setActiveDayTab(dateIso);
         const targetCard = firstCardByDate.get(dateIso);
         if (targetCard) {
+          const stripRect = strip.getBoundingClientRect();
+          const cardRect = targetCard.getBoundingClientRect();
+          const targetLeft = Math.max(0, strip.scrollLeft + (cardRect.left - stripRect.left) - 4);
           strip.scrollTo({
-            left: Math.max(0, targetCard.offsetLeft - 8),
+            left: targetLeft,
             behavior: 'smooth',
           });
         }
@@ -263,30 +293,41 @@ export function createHourlyStripView(containerEl) {
       strip.appendChild(card);
     }
 
-    // Sync active day tab as user scrolls the horizontal strip
+    // Sync active day tab + tactile scrubber as user scrolls the horizontal strip
     let scrollRaf = null;
     strip.addEventListener('scroll', () => {
       if (scrollRaf !== null) return;
       scrollRaf = requestAnimationFrame(() => {
         scrollRaf = null;
-        const leftEdge = strip.scrollLeft + 24;
+        syncScrubberFromStrip();
+        const stripRect = strip.getBoundingClientRect();
         let currentVisibleDate = uniqueDates[0];
         for (const [dateIso, cardEl] of firstCardByDate.entries()) {
-          if (cardEl.offsetLeft <= leftEdge) {
+          const cardRect = cardEl.getBoundingClientRect();
+          if (cardRect.left - stripRect.left <= 36) {
             currentVisibleDate = dateIso;
           } else {
             break;
           }
         }
-        for (const [d, tabEl] of tabBtnByDate.entries()) {
-          const active = d === currentVisibleDate;
-          tabEl.classList.toggle('is-active', active);
-        }
+        setActiveDayTab(currentVisibleDate);
       });
+    });
+
+    scrubberEl.addEventListener('input', () => {
+      const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+      if (maxScroll > 0) {
+        strip.scrollLeft = (Number(scrubberEl.value) / 1000) * maxScroll;
+      }
     });
 
     containerEl.appendChild(dayTabsEl);
     containerEl.appendChild(strip);
+    containerEl.appendChild(scrubberEl);
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(syncScrubberFromStrip);
+    }
   }
 
   render();

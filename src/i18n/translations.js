@@ -114,6 +114,7 @@ export const translations = Object.freeze({
     'hourly.subtitle3h': 'Todos os 15 dias em blocos de 3 horas (chuva em mm e probabilidade). Arraste ou use a barra abaixo:',
     'hourly.subtitle1h': 'Próximas 48h hora a hora (chuva prevista em mm e chance de chuva). Arraste ou use a barra abaixo:',
     'hourly.dayJumpLabel': 'Ir para o dia na previsão de 3 em 3 horas',
+    'hourly.scrubberAriaLabel': 'Rolar horizontalmente pela previsão de 3 em 3 horas',
     'hourly.today': 'Hoje',
     'hourly.tomorrow': 'Amanhã',
 
@@ -287,6 +288,7 @@ export const translations = Object.freeze({
     'hourly.subtitle3h': 'All 15 days in 3-hour blocks (expected mm and rain chance). Swipe or drag the bar below:',
     'hourly.subtitle1h': 'Next 48h hour by hour (expected mm and rain chance). Swipe or drag the bar below:',
     'hourly.dayJumpLabel': 'Jump to day in 3-hourly forecast',
+    'hourly.scrubberAriaLabel': 'Scroll horizontally through the 3-hourly forecast',
     'hourly.today': 'Today',
     'hourly.tomorrow': 'Tomorrow',
 
