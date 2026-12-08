@@ -1,7 +1,7 @@
 /**
- * Mobile-first Next-Hours Table (3-hourly 48h / 1-hourly 24h).
- * Placed directly below the selected city card so users on phones can scan
- * expected rainfall (mm), rain probability (%), and temperature with zero horizontal scroll.
+ * Horizontal 15-Day 3-Hourly / 48h 1-Hourly Forecast Strip.
+ * Features a visible bottom horizontal scrollbar, quick day-jump chips across all 15 days,
+ * intensity bars, expected rainfall (mm), rain probability (%), and temperature.
  */
 
 import {
@@ -12,9 +12,6 @@ import {
   t,
 } from '../i18n/i18n.js';
 import { HOURLY_MODES, buildHourlyStripItems } from '../services/hourlyApi.js';
-
-const INITIAL_VISIBLE_3H_ROWS = 8; // Next 24h (8 x 3h) visible immediately; expandable to 48h
-const INITIAL_VISIBLE_1H_ROWS = 12; // Next 12h visible immediately; expandable to 24h
 
 function getRainBarColor(rainMm, stepHours) {
   if (typeof rainMm !== 'number' || !Number.isFinite(rainMm) || rainMm <= 0) {
@@ -27,12 +24,12 @@ function getRainBarColor(rainMm, stepHours) {
   return '#3b82f6';
 }
 
-function getRainBarWidthPct(rainMm, stepHours) {
+function getRainBarHeightPct(rainMm, stepHours) {
   if (typeof rainMm !== 'number' || !Number.isFinite(rainMm) || rainMm <= 0) {
-    return 0;
+    return 8;
   }
   const cap = stepHours === 3 ? 15 : 6;
-  return Math.max(10, Math.min(100, Math.round((rainMm / cap) * 100)));
+  return Math.max(16, Math.min(100, Math.round((rainMm / cap) * 100)));
 }
 
 function getProbTierClass(probPct) {
@@ -64,16 +61,15 @@ function computeTomorrowIso(currentDateIso) {
   ).padStart(2, '0')}`;
 }
 
-function getDayHeaderLabel(slotDate, currentDate, lang) {
+function getShortDayLabel(slotDate, currentDate, lang) {
   if (!slotDate) return '';
-  const shortDate = formatShortDate(slotDate, lang);
   if (slotDate === currentDate) {
-    return `${t('hourly.today', {}, lang)} · ${shortDate}`;
+    return t('hourly.today', {}, lang);
   }
   if (slotDate === computeTomorrowIso(currentDate)) {
-    return `${t('hourly.tomorrow', {}, lang)} · ${shortDate}`;
+    return t('hourly.tomorrow', {}, lang);
   }
-  return shortDate;
+  return formatShortDate(slotDate, lang);
 }
 
 export function createHourlyStripView(containerEl) {
@@ -84,8 +80,7 @@ export function createHourlyStripView(containerEl) {
   let currentHourly = null;
   let currentCity = null;
   let isLoading = false;
-  let activeStepHours = 3; // Default to clean 3-hourly table
-  let isExpanded = false;
+  let activeStepHours = 3; // Default: 3-hourly across all 15 days
 
   function render() {
     const lang = getLanguage();
@@ -120,7 +115,7 @@ export function createHourlyStripView(containerEl) {
 
     containerEl.className = 'hourly-view';
 
-    // Top bar with subtitle and 3h / 1h segmented selector
+    // Top bar with subtitle and 3h (15d) / 1h (48h) selector
     const toolbar = document.createElement('div');
     toolbar.className = 'hourly-toolbar';
 
@@ -148,7 +143,6 @@ export function createHourlyStripView(containerEl) {
       btn.addEventListener('click', () => {
         if (activeStepHours !== step) {
           activeStepHours = step;
-          isExpanded = false;
           render();
         }
       });
@@ -159,140 +153,149 @@ export function createHourlyStripView(containerEl) {
     toolbar.appendChild(modeGroup);
     containerEl.appendChild(toolbar);
 
-    // Mobile-first 4-column table (fits 100% inside mobile viewport with zero horizontal scroll)
-    const allItems = buildHourlyStripItems(currentHourly, activeStepHours);
-    const initialLimit =
-      activeStepHours === 3 ? INITIAL_VISIBLE_3H_ROWS : INITIAL_VISIBLE_1H_ROWS;
-    const visibleItems = isExpanded ? allItems : allItems.slice(0, initialLimit);
+    const items = buildHourlyStripItems(currentHourly, activeStepHours);
 
-    const tableWrap = document.createElement('div');
-    tableWrap.className = 'hourly-table-wrap';
+    // Quick Day-Jump Chips bar (so users can jump directly to any of the 15 days)
+    const uniqueDates = [...new Set(items.map((item) => item.date))];
+    const dayTabsEl = document.createElement('div');
+    dayTabsEl.className = 'hourly-day-tabs';
+    dayTabsEl.setAttribute('role', 'tablist');
+    dayTabsEl.setAttribute('aria-label', t('hourly.dayJumpLabel', {}, lang));
 
-    const table = document.createElement('table');
-    table.className = 'hourly-table';
+    const firstCardByDate = new Map();
+    const tabBtnByDate = new Map();
 
-    const thead = document.createElement('thead');
-    const headRow = document.createElement('tr');
-    const colKeys = [
-      'hourly.col.time',
-      'hourly.col.rain',
-      'hourly.col.prob',
-      'hourly.col.temp',
-    ];
-    for (const key of colKeys) {
-      const th = document.createElement('th');
-      th.scope = 'col';
-      th.textContent = t(key, {}, lang);
-      headRow.appendChild(th);
-    }
-    thead.appendChild(headRow);
+    // Horizontal strip with visible bottom scrollbar
+    const strip = document.createElement('div');
+    strip.className = 'hourly-strip';
+    strip.setAttribute('role', 'list');
 
-    const tbody = document.createElement('tbody');
+    uniqueDates.forEach((dateIso, idx) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'hourly-day-tab';
+      if (idx === 0) {
+        tab.classList.add('is-active');
+      }
+      tab.textContent = getShortDayLabel(dateIso, currentHourly.currentDate, lang);
+      tab.addEventListener('click', () => {
+        for (const [d, el] of tabBtnByDate.entries()) {
+          el.classList.toggle('is-active', d === dateIso);
+        }
+        const targetCard = firstCardByDate.get(dateIso);
+        if (targetCard) {
+          strip.scrollTo({
+            left: Math.max(0, targetCard.offsetLeft - 8),
+            behavior: 'smooth',
+          });
+        }
+      });
+      tabBtnByDate.set(dateIso, tab);
+      dayTabsEl.appendChild(tab);
+    });
+
     let lastDate = null;
 
-    for (const slot of visibleItems) {
-      if (slot.date !== lastDate) {
+    for (const slot of items) {
+      const isNewDay = slot.date !== lastDate;
+      if (isNewDay) {
         lastDate = slot.date;
-        const dayTr = document.createElement('tr');
-        dayTr.className = 'hourly-table__day-row';
-        const dayTd = document.createElement('td');
-        dayTd.colSpan = 4;
-        dayTd.textContent = getDayHeaderLabel(slot.date, currentHourly.currentDate, lang);
-        dayTr.appendChild(dayTd);
-        tbody.appendChild(dayTr);
       }
 
-      const tr = document.createElement('tr');
+      const card = document.createElement('div');
+      card.className = 'hourly-slot';
+      card.dataset.date = slot.date;
+      card.setAttribute('role', 'listitem');
+
+      if (isNewDay && firstCardByDate.size > 0) {
+        card.classList.add('is-day-start');
+      }
       if (typeof slot.rainMm === 'number' && slot.rainMm >= 0.5) {
-        tr.classList.add('is-wet');
+        card.classList.add('is-wet');
+      }
+      if (!firstCardByDate.has(slot.date)) {
+        firstCardByDate.set(slot.date, card);
       }
 
-      // Col 1: Time window
-      const timeTd = document.createElement('td');
-      timeTd.className = 'hourly-table__time is-mono';
-      timeTd.textContent = formatSlotTimeLabel(slot, activeStepHours, lang);
+      const dayTag = document.createElement('span');
+      dayTag.className = 'hourly-slot__day';
+      dayTag.textContent = getShortDayLabel(slot.date, currentHourly.currentDate, lang);
 
-      // Col 2: Rain mm + compact visual intensity bar
-      const rainTd = document.createElement('td');
-      rainTd.className = 'hourly-table__rain';
-      const rainVal = document.createElement('span');
-      rainVal.className = 'hourly-table__mm is-mono';
-      rainVal.textContent = formatMm(slot.rainMm, lang);
-      if (typeof slot.rainMm === 'number' && slot.rainMm > 0) {
-        rainVal.classList.add('has-rain');
-      }
+      const timeEl = document.createElement('span');
+      timeEl.className = 'hourly-slot__time';
+      timeEl.textContent = formatSlotTimeLabel(slot, activeStepHours, lang);
+
       const barTrack = document.createElement('div');
-      barTrack.className = 'hourly-table__bar-track';
+      barTrack.className = 'hourly-slot__bar-track';
       const barFill = document.createElement('div');
-      barFill.className = 'hourly-table__bar-fill';
-      barFill.style.width = `${getRainBarWidthPct(slot.rainMm, activeStepHours)}%`;
+      barFill.className = 'hourly-slot__bar-fill';
+      barFill.style.height = `${getRainBarHeightPct(slot.rainMm, activeStepHours)}%`;
       barFill.style.backgroundColor = getRainBarColor(slot.rainMm, activeStepHours);
       barTrack.appendChild(barFill);
-      rainTd.appendChild(rainVal);
-      rainTd.appendChild(barTrack);
 
-      // Col 3: Rain probability %
-      const probTd = document.createElement('td');
-      probTd.className = 'hourly-table__prob';
-      const probPill = document.createElement('span');
-      probPill.className = `prob-pill hourly-slot__prob ${getProbTierClass(slot.probPct)}`;
-      probPill.textContent =
+      const rainEl = document.createElement('span');
+      rainEl.className = 'hourly-slot__mm';
+      rainEl.textContent = formatMm(slot.rainMm, lang);
+      if (typeof slot.rainMm === 'number' && slot.rainMm > 0) {
+        rainEl.classList.add('has-rain');
+      }
+
+      const probEl = document.createElement('span');
+      probEl.className = `prob-pill hourly-slot__prob ${getProbTierClass(slot.probPct)}`;
+      probEl.textContent =
         typeof slot.probPct === 'number' && Number.isFinite(slot.probPct)
           ? `${formatNumber(slot.probPct, 0, lang)}%`
           : '—';
-      probTd.appendChild(probPill);
 
-      // Col 4: Temperature
-      const tempTd = document.createElement('td');
-      tempTd.className = 'hourly-table__temp is-mono';
-      tempTd.textContent =
+      const tempEl = document.createElement('span');
+      tempEl.className = 'hourly-slot__temp';
+      tempEl.textContent =
         typeof slot.tempC === 'number' && Number.isFinite(slot.tempC)
           ? `${formatNumber(slot.tempC, 0, lang)}°C`
           : '—';
 
-      tr.appendChild(timeTd);
-      tr.appendChild(rainTd);
-      tr.appendChild(probTd);
-      tr.appendChild(tempTd);
-      tbody.appendChild(tr);
+      card.appendChild(dayTag);
+      card.appendChild(timeEl);
+      card.appendChild(barTrack);
+      card.appendChild(rainEl);
+      card.appendChild(probEl);
+      card.appendChild(tempEl);
+      strip.appendChild(card);
     }
 
-    table.appendChild(thead);
-    table.appendChild(tbody);
-    tableWrap.appendChild(table);
-    containerEl.appendChild(tableWrap);
-
-    // Expand / Collapse button when more periods exist
-    if (allItems.length > initialLimit) {
-      const expandBtn = document.createElement('button');
-      expandBtn.type = 'button';
-      expandBtn.className = 'btn hourly-expand-btn';
-      expandBtn.textContent = isExpanded
-        ? activeStepHours === 3
-          ? t('hourly.showLess3h', {}, lang)
-          : t('hourly.showLess1h', {}, lang)
-        : activeStepHours === 3
-          ? t('hourly.showMore3h', { count: allItems.length - initialLimit }, lang)
-          : t('hourly.showMore1h', { count: allItems.length - initialLimit }, lang);
-      expandBtn.addEventListener('click', () => {
-        isExpanded = !isExpanded;
-        render();
+    // Sync active day tab as user scrolls the horizontal strip
+    let scrollRaf = null;
+    strip.addEventListener('scroll', () => {
+      if (scrollRaf !== null) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = null;
+        const leftEdge = strip.scrollLeft + 24;
+        let currentVisibleDate = uniqueDates[0];
+        for (const [dateIso, cardEl] of firstCardByDate.entries()) {
+          if (cardEl.offsetLeft <= leftEdge) {
+            currentVisibleDate = dateIso;
+          } else {
+            break;
+          }
+        }
+        for (const [d, tabEl] of tabBtnByDate.entries()) {
+          const active = d === currentVisibleDate;
+          tabEl.classList.toggle('is-active', active);
+        }
       });
-      containerEl.appendChild(expandBtn);
-    }
+    });
+
+    containerEl.appendChild(dayTabsEl);
+    containerEl.appendChild(strip);
   }
 
   render();
 
   return {
     render(hourly, { isLoading: loading = false, city = null } = {}) {
-      const cityChanged = !currentCity || !city || currentCity.id !== city.id;
       currentHourly = hourly;
       isLoading = loading;
       currentCity = city;
-      if (cityChanged) {
-        isExpanded = false;
-      }
       render();
     },
     rerender() {

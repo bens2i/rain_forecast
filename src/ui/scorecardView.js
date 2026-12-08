@@ -138,9 +138,9 @@ export function buildVerificationChartOption(scorecard, lang = getLanguage(), { 
       data: [observedLabel, ...models.map((m) => m.label)],
     },
     grid: {
-      left: compact ? 40 : 52,
+      left: compact ? 42 : 52,
       right: compact ? 10 : 18,
-      top: compact ? 42 : 52,
+      top: compact ? 52 : 52,
       bottom: compact ? 26 : 32,
     },
     xAxis: {

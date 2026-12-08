@@ -1,15 +1,15 @@
 /**
- * Open-Meteo Hourly Forecast API client (next 24h hourly / next 48h in 3-hour blocks).
+ * Open-Meteo 15-Day Hourly Forecast API client (3-hourly across all 15 days / 1-hourly for 48h).
  * Provides expected rainfall (mm), rain probability (%), temperature (C), and cloud cover (%)
  * starting from the city's current local hour, with 1-hour localStorage caching.
  */
 
-import { API_ENDPOINTS } from '../config.js';
+import { API_ENDPOINTS, FORECAST_CONFIG } from '../config.js';
 import { getCached, setCached } from './cache.js';
 
-export const HOURLY_CACHE_PREFIX = 'rain_forecast_hourly_v1_';
+export const HOURLY_CACHE_PREFIX = 'rain_forecast_hourly_v2_';
 export const HOURLY_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-export const HOURLY_MODES = Object.freeze([3, 1]); // 3-hourly (48h) and 1-hourly (24h)
+export const HOURLY_MODES = Object.freeze([3, 1]); // 3-hourly (15 days) and 1-hourly (48h)
 
 const HOURLY_VARS = Object.freeze([
   'precipitation',
@@ -34,13 +34,13 @@ export function buildHourlyCacheKey(cityId) {
   return `${HOURLY_CACHE_PREFIX}${String(cityId).trim()}`;
 }
 
-export function buildHourlyForecastUrl(city) {
+export function buildHourlyForecastUrl(city, days = FORECAST_CONFIG.DAYS) {
   const url = new URL(API_ENDPOINTS.FORECAST);
   url.searchParams.set('latitude', String(city.latitude));
   url.searchParams.set('longitude', String(city.longitude));
   url.searchParams.set('hourly', HOURLY_VARS.join(','));
   url.searchParams.set('current', 'precipitation,temperature_2m');
-  url.searchParams.set('forecast_days', '3');
+  url.searchParams.set('forecast_days', String(days));
   url.searchParams.set('timezone', city.timezone || 'auto');
   return url.toString();
 }
@@ -64,7 +64,7 @@ export function parseHourlyForecastPayload(payload, cityId, now = Date.now()) {
     throw new Error('Hourly forecast precipitation_probability array length mismatch.');
   }
 
-  // Locate the city's current local hour so we only show upcoming hours.
+  // Locate the city's current local hour so we only show upcoming hours across all 15 days.
   let startIndex = 0;
   const currentTime = typeof payload?.current?.time === 'string' ? payload.current.time : null;
   if (currentTime && currentTime.length >= 13) {
@@ -75,10 +75,8 @@ export function parseHourlyForecastPayload(payload, cityId, now = Date.now()) {
     }
   }
 
-  const endIndex = Math.min(times.length, startIndex + 48);
   const hours = [];
-
-  for (let i = startIndex; i < endIndex; i += 1) {
+  for (let i = startIndex; i < times.length; i += 1) {
     const ts = String(times[i]);
     hours.push({
       time: ts,
@@ -106,7 +104,7 @@ export function buildHourlyStripItems(hourlyForecast, stepHours = 3) {
 
   const hours = hourlyForecast.hours;
   if (stepHours === 1) {
-    return hours.slice(0, 24).map((slot) => ({
+    return hours.slice(0, 48).map((slot) => ({
       date: slot.date,
       startHour: slot.hour,
       endHour: null,
@@ -117,23 +115,37 @@ export function buildHourlyStripItems(hourlyForecast, stepHours = 3) {
     }));
   }
 
-  const items = [];
-  for (let i = 0; i < Math.min(hours.length, 48); i += 3) {
-    const chunk = hours.slice(i, i + 3);
-    if (chunk.length === 0) {
-      continue;
+  // Bucket into natural 3-hour day-aligned blocks (00-03, 03-06, ..., 21-00) across all 15 days.
+  const buckets = [];
+  const bucketMap = new Map();
+
+  for (const slot of hours) {
+    const blockIdx = Math.floor(slot.hour / 3);
+    const key = `${slot.date}_${blockIdx}`;
+    let bucket = bucketMap.get(key);
+    if (!bucket) {
+      bucket = {
+        date: slot.date,
+        blockIdx,
+        slots: [],
+      };
+      bucketMap.set(key, bucket);
+      buckets.push(bucket);
     }
+    bucket.slots.push(slot);
+  }
 
-    const validRain = chunk.map((s) => s.rainMm).filter((v) => v !== null);
-    const validProb = chunk.map((s) => s.probPct).filter((v) => v !== null);
-    const validTemp = chunk.map((s) => s.tempC).filter((v) => v !== null);
-    const validCloud = chunk.map((s) => s.cloudPct).filter((v) => v !== null);
+  return buckets.map(({ date, blockIdx, slots }) => {
+    const validRain = slots.map((s) => s.rainMm).filter((v) => v !== null);
+    const validProb = slots.map((s) => s.probPct).filter((v) => v !== null);
+    const validTemp = slots.map((s) => s.tempC).filter((v) => v !== null);
+    const validCloud = slots.map((s) => s.cloudPct).filter((v) => v !== null);
 
-    const startHour = chunk[0].hour;
-    const endHour = (chunk[chunk.length - 1].hour + 1) % 24;
+    const startHour = slots[0].hour;
+    const endHour = ((blockIdx + 1) * 3) % 24;
 
-    items.push({
-      date: chunk[0].date,
+    return {
+      date,
       startHour,
       endHour,
       rainMm: validRain.length > 0 ? roundTo(validRain.reduce((a, b) => a + b, 0), 1) : null,
@@ -146,10 +158,8 @@ export function buildHourlyStripItems(hourlyForecast, stepHours = 3) {
         validCloud.length > 0
           ? Math.round(validCloud.reduce((a, b) => a + b, 0) / validCloud.length)
           : null,
-    });
-  }
-
-  return items;
+    };
+  });
 }
 
 export async function fetchCityHourlyForecast(

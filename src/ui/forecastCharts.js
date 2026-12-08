@@ -183,9 +183,9 @@ export function buildPlumeChartOption(forecast, lang = getLanguage(), { compact 
       ],
     },
     grid: {
-      left: compact ? 40 : 52,
+      left: compact ? 42 : 52,
       right: compact ? 10 : 18,
-      top: compact ? 42 : 56,
+      top: compact ? 52 : 56,
       bottom: compact ? 26 : 32,
     },
     xAxis: {
@@ -355,9 +355,9 @@ export function buildCumulativeChartOption(forecast, lang = getLanguage(), { com
       data: [labels.gefsMean, labels.ecmwfEpsMean, labels.gfs, labels.ecmwfIfs, labels.ecmwfAifs],
     },
     grid: {
-      left: compact ? 40 : 52,
+      left: compact ? 42 : 52,
       right: compact ? 10 : 18,
-      top: compact ? 42 : 56,
+      top: compact ? 52 : 56,
       bottom: compact ? 26 : 32,
     },
     xAxis: {
