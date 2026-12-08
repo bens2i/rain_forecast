@@ -20,9 +20,11 @@ import {
 import { ForecastApiError, fetchCityForecast } from './services/forecastApi.js';
 import { GeocodingError } from './services/geocoding.js';
 import { HistoricalApiError, fetchHistoricalVerification } from './services/historicalApi.js';
+import { fetchCityHourlyForecast } from './services/hourlyApi.js';
 import { fetchRegionalGridForecast } from './services/regionalGridApi.js';
 import { createForecastChartsView } from './ui/forecastCharts.js';
 import { createGlobeView } from './ui/globeView.js';
+import { createHourlyStripView } from './ui/hourlyStrip.js';
 import { createLanguageToggle } from './ui/languageToggle.js';
 import { createScorecardView } from './ui/scorecardView.js';
 import { createSearchBox } from './ui/searchBox.js';
@@ -38,6 +40,8 @@ const state = {
   regionalGrid: null,
   regionalLoading: false,
   regionalContext: null,
+  hourly: null,
+  hourlyLoading: false,
   selectedForecastDayIndex: -1,
   selectedObservedDayIndex: -1,
   activeError: null,
@@ -47,6 +51,7 @@ const state = {
 let forecastAbortController = null;
 let historicalAbortController = null;
 let regionalAbortController = null;
+let hourlyAbortController = null;
 
 function getErrorMessage(error) {
   if (
@@ -266,6 +271,7 @@ function bootstrap() {
   const errorMessageEl = document.getElementById('error-banner-message');
   const errorRetryBtnEl = document.getElementById('error-retry-btn');
   const citySummaryContentEl = document.getElementById('city-summary-content');
+  const hourlyContainerEl = document.getElementById('hourly-container');
   const contextContainerEl = document.getElementById('context-container');
   const globeContainerEl = document.getElementById('globe-container');
   const forecastContainerEl = document.getElementById('forecast-container');
@@ -277,6 +283,7 @@ function bootstrap() {
   const searchDropdownEl = document.getElementById('city-search-dropdown');
 
   const languageToggle = createLanguageToggle(langContainer);
+  const hourlyStripView = createHourlyStripView(hourlyContainerEl);
 
   let forecastView = null;
   let scorecardView = null;
@@ -307,6 +314,7 @@ function bootstrap() {
       if (state.selectedCity) {
         loadCityForecast(state.selectedCity, { forceRefresh: true });
         loadCityRegionalGrid(state.selectedCity, { forceRefresh: true });
+        loadCityHourly(state.selectedCity, { forceRefresh: true });
       }
     },
     onDaySelect(dayIndex) {
@@ -362,6 +370,39 @@ function bootstrap() {
         ? () => loadCityHistorical(state.selectedCity, { forceRefresh: true })
         : null;
       renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
+    }
+  }
+
+  async function loadCityHourly(city, { forceRefresh = false } = {}) {
+    if (!city) {
+      return;
+    }
+
+    if (hourlyAbortController) {
+      hourlyAbortController.abort();
+    }
+    hourlyAbortController = new AbortController();
+
+    state.hourlyLoading = true;
+    state.hourly = null;
+    hourlyStripView.render(null, { isLoading: true, city });
+
+    try {
+      const { hourly } = await fetchCityHourlyForecast(city, {
+        forceRefresh,
+        signal: hourlyAbortController.signal,
+      });
+
+      state.hourly = hourly;
+      state.hourlyLoading = false;
+      hourlyStripView.render(hourly, { isLoading: false, city });
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        return;
+      }
+      state.hourly = null;
+      state.hourlyLoading = false;
+      hourlyStripView.render(null, { isLoading: false, city });
     }
   }
 
@@ -503,10 +544,12 @@ function bootstrap() {
         state.historicalFromCache = false;
         state.regionalGrid = null;
         state.regionalContext = null;
+        state.hourly = null;
         state.selectedForecastDayIndex = -1;
         state.selectedObservedDayIndex = -1;
         renderSelectedCity(citySummaryContentEl);
         globeView.setCity(city);
+        loadCityHourly(city);
         loadCityForecast(city);
         loadCityRegionalGrid(city);
         loadCityHistorical(city);
@@ -539,6 +582,7 @@ function bootstrap() {
     languageToggle.rerender();
     searchBox.rerender();
     renderSelectedCity(citySummaryContentEl);
+    hourlyStripView.rerender();
     renderRegionalContext(contextContainerEl);
     globeView.rerender();
     syncForecastView();
