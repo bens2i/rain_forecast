@@ -1,7 +1,7 @@
 /**
- * Open-Meteo Historical Verification API client (Phase 4):
- * - Observed rainfall: Archive API (ERA5-Land, 30-day window ending at today - 5 days)
- * - Past forecasts: Previous Runs API for D-1, D-3, and D-5 across the closed deterministic models
+ * Open-Meteo Historical Verification API client:
+ * - Observed rainfall: Archive API (30-day window ending at today - 5 days, default ERA5-Land/ERA5 seamless)
+ * - Past forecasts: Previous Runs API via hourly precipitation_previous_day{1,3,5} aggregated to daily totals
  * - Builds precomputed VerificationScorecards for D-1, D-3, and D-5 with 6-hour localStorage cache.
  */
 
@@ -19,7 +19,8 @@ import {
 import { getCached, setCached } from './cache.js';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const HISTORICAL_CACHE_PREFIX = 'rain_forecast_hist_v1_';
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const HISTORICAL_CACHE_PREFIX = 'rain_forecast_hist_v2_';
 
 export class HistoricalApiError extends Error {
   constructor(code, { status = null, modelKey = null, cause = null, detail = null } = {}) {
@@ -45,7 +46,6 @@ export function buildArchiveUrl(city, startDate, endDate) {
   url.searchParams.set('start_date', startDate);
   url.searchParams.set('end_date', endDate);
   url.searchParams.set('daily', 'precipitation_sum');
-  url.searchParams.set('models', 'era5_land');
   url.searchParams.set('timezone', city.timezone || 'auto');
   return url.toString();
 }
@@ -58,12 +58,12 @@ export function buildPreviousRunsUrl(
   leadDaysList = VERIFICATION_CONFIG.ALLOWED_LEAD_DAYS
 ) {
   const url = new URL(API_ENDPOINTS.PREVIOUS_RUNS);
-  const dailyVars = leadDaysList.map((lead) => `precipitation_sum_previous_day${lead}`).join(',');
+  const hourlyVars = leadDaysList.map((lead) => `precipitation_previous_day${lead}`).join(',');
   url.searchParams.set('latitude', String(city.latitude));
   url.searchParams.set('longitude', String(city.longitude));
   url.searchParams.set('start_date', startDate);
   url.searchParams.set('end_date', endDate);
-  url.searchParams.set('daily', dailyVars);
+  url.searchParams.set('hourly', hourlyVars);
   url.searchParams.set('models', apiModel);
   url.searchParams.set('timezone', city.timezone || 'auto');
   return url.toString();
@@ -74,6 +74,11 @@ function normalizePrecipitationValue(value) {
     return value === 0 ? 0 : value;
   }
   return null;
+}
+
+function roundTo(value, decimals) {
+  const factor = 10 ** decimals;
+  return Math.round((value + Number.EPSILON) * factor) / factor;
 }
 
 function extractValidDates(payload, modelKey) {
@@ -107,7 +112,7 @@ export function parseArchivePayload(payload) {
   if (!raw) {
     throw new HistoricalApiError('INVALID_DATA', {
       modelKey: 'era5_land',
-      detail: 'Missing precipitation_sum in ERA5-Land archive response.',
+      detail: 'Missing precipitation_sum in Archive response.',
     });
   }
 
@@ -124,12 +129,95 @@ export function parseArchivePayload(payload) {
   };
 }
 
+export function aggregateHourlyToDailySums(timestamps, hourlyValues, modelKey = 'previous_runs') {
+  if (!Array.isArray(timestamps) || !Array.isArray(hourlyValues)) {
+    throw new HistoricalApiError('INVALID_DATA', {
+      modelKey,
+      detail: 'Hourly timestamps and values must be arrays.',
+    });
+  }
+  if (timestamps.length !== hourlyValues.length) {
+    throw new HistoricalApiError('ARRAY_LENGTH_MISMATCH', {
+      modelKey,
+      detail: `hourly.time (${timestamps.length}) !== hourly values (${hourlyValues.length})`,
+    });
+  }
+
+  const orderedDates = [];
+  const buckets = new Map();
+
+  for (let i = 0; i < timestamps.length; i += 1) {
+    const ts = timestamps[i];
+    if (typeof ts !== 'string' || !ISO_DATETIME_RE.test(ts)) {
+      throw new HistoricalApiError('INVALID_DATA', {
+        modelKey,
+        detail: `Invalid ISO timestamp "${ts}" in hourly.time.`,
+      });
+    }
+
+    const dayIso = ts.slice(0, 10);
+    if (!buckets.has(dayIso)) {
+      orderedDates.push(dayIso);
+      buckets.set(dayIso, { sum: 0, validCount: 0 });
+    }
+
+    const val = normalizePrecipitationValue(hourlyValues[i]);
+    if (val !== null) {
+      const bucket = buckets.get(dayIso);
+      bucket.sum += val;
+      bucket.validCount += 1;
+    }
+  }
+
+  const dailyValues = orderedDates.map((dayIso) => {
+    const bucket = buckets.get(dayIso);
+    return bucket.validCount > 0 ? roundTo(bucket.sum, 2) : null;
+  });
+
+  return { dates: orderedDates, values: dailyValues };
+}
+
 export function parsePreviousRunsPayload(
   payload,
   apiModel,
   modelKey = apiModel,
   leadDaysList = VERIFICATION_CONFIG.ALLOWED_LEAD_DAYS
 ) {
+  // Primary format: Open-Meteo Previous Runs hourly endpoint aggregated into daily totals.
+  if (payload?.hourly && Array.isArray(payload.hourly.time) && payload.hourly.time.length > 0) {
+    const hourly = payload.hourly;
+    const timestamps = hourly.time;
+    let dates = null;
+    const byLead = {};
+
+    for (const lead of leadDaysList) {
+      const baseKey = `precipitation_previous_day${lead}`;
+      const modelScopedKey = `${baseKey}_${apiModel}`;
+      const raw = Array.isArray(hourly[baseKey])
+        ? hourly[baseKey]
+        : Array.isArray(hourly[modelScopedKey])
+          ? hourly[modelScopedKey]
+          : null;
+
+      if (!raw) {
+        if (!dates) {
+          dates = [...new Set(timestamps.map((ts) => String(ts).slice(0, 10)))];
+        }
+        byLead[lead] = Array.from({ length: dates.length }, () => null);
+        continue;
+      }
+
+      const aggregated = aggregateHourlyToDailySums(timestamps, raw, modelKey);
+      if (!dates) {
+        dates = aggregated.dates;
+      }
+      byLead[lead] = aggregated.values;
+    }
+
+    return { dates: dates ?? [], byLead };
+  }
+
+  // Fallback format: daily payload (if ever returned directly).
   const dates = extractValidDates(payload, modelKey);
   const daily = payload.daily;
   const byLead = {};
