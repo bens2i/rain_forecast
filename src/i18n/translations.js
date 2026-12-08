@@ -34,6 +34,14 @@ export const translations = Object.freeze({
     'city.coordEast': 'L',
     'city.coordWest': 'O',
 
+    'favorites.barLabel': 'Cidades favoritas',
+    'favorites.count': '{count}/{max}',
+    'favorites.addAria': 'Adicionar {city} aos favoritos',
+    'favorites.removeAria': 'Remover {city} dos favoritos',
+    'favorites.selectAria': 'Carregar previsão para {city}',
+    'favorites.removeChipAria': 'Remover {city} dos favoritos',
+    'favorites.limitReached': 'Limite máximo de {max} cidades favoritas atingido. Remova uma para adicionar outra.',
+
     'error.bannerTitle': 'Não foi possível concluir a requisição',
     'error.network': 'Falha de conexão com a Open-Meteo. Verifique sua internet e tente novamente.',
     'error.rateLimit': 'Limite temporário de requisições da Open-Meteo atingido (HTTP 429). Aguarde alguns segundos e tente novamente.',
@@ -207,6 +215,14 @@ export const translations = Object.freeze({
     'city.coordSouth': 'S',
     'city.coordEast': 'E',
     'city.coordWest': 'W',
+
+    'favorites.barLabel': 'Favorite cities',
+    'favorites.count': '{count}/{max}',
+    'favorites.addAria': 'Add {city} to favorites',
+    'favorites.removeAria': 'Remove {city} from favorites',
+    'favorites.selectAria': 'Load forecast for {city}',
+    'favorites.removeChipAria': 'Remove {city} from favorites',
+    'favorites.limitReached': 'Maximum limit of {max} favorite cities reached. Remove one to add another.',
 
     'error.bannerTitle': 'Could not complete the request',
     'error.network': 'Connection to Open-Meteo failed. Check your internet connection and try again.',

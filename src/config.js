@@ -14,7 +14,10 @@ export const LANGUAGE_TO_GEOCODING_PARAM = Object.freeze({
 export const STORAGE_KEYS = Object.freeze({
   LANGUAGE: 'rain_forecast_lang',
   FORECAST_CACHE_PREFIX: 'rain_forecast_cache_v1_',
+  FAVORITES: 'rain_forecast_favorites',
 });
+
+export const MAX_FAVORITE_CITIES = 10;
 
 export const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 

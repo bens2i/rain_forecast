@@ -17,11 +17,19 @@ import {
   onLanguageChange,
   t,
 } from './i18n/i18n.js';
+import {
+  MAX_FAVORITES,
+  getFavorites,
+  isFavorite,
+  removeFavorite,
+  toggleFavorite,
+} from './services/favorites.js';
 import { ForecastApiError, fetchCityForecast } from './services/forecastApi.js';
 import { GeocodingError } from './services/geocoding.js';
 import { HistoricalApiError, fetchHistoricalVerification } from './services/historicalApi.js';
 import { fetchCityHourlyForecast } from './services/hourlyApi.js';
 import { fetchRegionalGridForecast } from './services/regionalGridApi.js';
+import { createFavoritesBar } from './ui/favoritesBar.js';
 import { createForecastChartsView } from './ui/forecastCharts.js';
 import { createGlobeView } from './ui/globeView.js';
 import { createHourlyStripView } from './ui/hourlyStrip.js';
@@ -31,6 +39,8 @@ import { createSearchBox } from './ui/searchBox.js';
 
 const state = {
   selectedCity: null,
+  favorites: [],
+  favoriteLimitNotice: false,
   forecast: null,
   forecastFromCache: false,
   forecastLoading: false,
@@ -88,7 +98,7 @@ function renderErrorBanner(bannerEl, messageEl, retryBtnEl) {
   retryBtnEl.hidden = typeof state.retryHandler !== 'function';
 }
 
-function renderSelectedCity(containerEl) {
+function renderSelectedCity(containerEl, onToggleFavorite) {
   containerEl.innerHTML = '';
 
   if (!state.selectedCity) {
@@ -100,6 +110,7 @@ function renderSelectedCity(containerEl) {
   }
 
   const city = state.selectedCity;
+  const favorited = isFavorite(city.id);
 
   const header = document.createElement('div');
   header.className = 'city-summary__header';
@@ -108,6 +119,31 @@ function renderSelectedCity(containerEl) {
   nameEl.className = 'city-summary__name';
   nameEl.textContent = city.name;
   header.appendChild(nameEl);
+
+  const starBtn = document.createElement('button');
+  starBtn.type = 'button';
+  starBtn.className = 'favorite-star-btn';
+  if (favorited) {
+    starBtn.classList.add('is-favorited');
+  }
+  const starTooltip = favorited
+    ? t('favorites.removeAria', { city: city.name })
+    : t('favorites.addAria', { city: city.name });
+  starBtn.setAttribute('aria-pressed', String(favorited));
+  starBtn.setAttribute('aria-label', starTooltip);
+  starBtn.title = starTooltip;
+
+  const starGlyph = document.createElement('span');
+  starGlyph.setAttribute('aria-hidden', 'true');
+  starGlyph.textContent = favorited ? '★' : '☆';
+  starBtn.appendChild(starGlyph);
+
+  starBtn.addEventListener('click', () => {
+    if (typeof onToggleFavorite === 'function') {
+      onToggleFavorite(city);
+    }
+  });
+  header.appendChild(starBtn);
 
   const list = document.createElement('dl');
   list.className = 'city-summary__grid';
@@ -142,6 +178,15 @@ function renderSelectedCity(containerEl) {
   }
 
   containerEl.appendChild(header);
+
+  if (state.favoriteLimitNotice) {
+    const notice = document.createElement('p');
+    notice.className = 'favorite-limit-notice';
+    notice.setAttribute('role', 'status');
+    notice.textContent = t('favorites.limitReached', { max: MAX_FAVORITES });
+    containerEl.appendChild(notice);
+  }
+
   containerEl.appendChild(list);
 }
 
@@ -265,12 +310,14 @@ function renderRegionalContext(containerEl) {
 
 function bootstrap() {
   initLanguage();
+  state.favorites = getFavorites();
 
   const langContainer = document.getElementById('language-toggle-container');
   const errorBannerEl = document.getElementById('error-banner');
   const errorMessageEl = document.getElementById('error-banner-message');
   const errorRetryBtnEl = document.getElementById('error-retry-btn');
   const citySummaryContentEl = document.getElementById('city-summary-content');
+  const favoritesBarContainerEl = document.getElementById('favorites-bar-container');
   const hourlyContainerEl = document.getElementById('hourly-container');
   const contextContainerEl = document.getElementById('context-container');
   const globeContainerEl = document.getElementById('globe-container');
@@ -528,7 +575,68 @@ function bootstrap() {
     }
   }
 
-  const searchBox = createSearchBox(
+  let searchBox = null;
+  let favoritesBar = null;
+
+  function syncFavoritesUI() {
+    favoritesBar?.render({
+      favorites: state.favorites,
+      selectedCityId: state.selectedCity?.id ?? null,
+    });
+    renderSelectedCity(citySummaryContentEl, handleToggleFavorite);
+  }
+
+  function handleToggleFavorite(city) {
+    const result = toggleFavorite(city);
+    state.favorites = result.favorites;
+    state.favoriteLimitNotice = result.action === 'LIMIT_REACHED';
+    syncFavoritesUI();
+  }
+
+  function selectCity(city, { syncSearchInput = false } = {}) {
+    if (!city) {
+      return;
+    }
+    if (syncSearchInput && searchBox) {
+      const displayParts = [city.name, city.admin1, city.country].filter(Boolean);
+      searchBox.setDisplayValue(displayParts.join(', '));
+    }
+
+    state.selectedCity = city;
+    state.favoriteLimitNotice = false;
+    state.forecast = null;
+    state.forecastFromCache = false;
+    state.historical = null;
+    state.historicalFromCache = false;
+    state.regionalGrid = null;
+    state.regionalContext = null;
+    state.hourly = null;
+    state.selectedForecastDayIndex = -1;
+    state.selectedObservedDayIndex = -1;
+    state.activeError = null;
+    state.retryHandler = null;
+    renderErrorBanner(errorBannerEl, errorMessageEl, errorRetryBtnEl);
+    syncFavoritesUI();
+    globeView.setCity(city);
+    loadCityHourly(city);
+    loadCityForecast(city);
+    loadCityRegionalGrid(city);
+    loadCityHistorical(city);
+  }
+
+  favoritesBar = createFavoritesBar(favoritesBarContainerEl, {
+    onSelectCity(city) {
+      selectCity(city, { syncSearchInput: true });
+    },
+    onRemoveFavorite(cityId) {
+      const res = removeFavorite(cityId);
+      state.favorites = res.favorites;
+      state.favoriteLimitNotice = false;
+      syncFavoritesUI();
+    },
+  });
+
+  searchBox = createSearchBox(
     {
       inputEl: searchInputEl,
       clearBtnEl: searchClearBtnEl,
@@ -537,22 +645,7 @@ function bootstrap() {
     },
     {
       onSelectCity(city) {
-        state.selectedCity = city;
-        state.forecast = null;
-        state.forecastFromCache = false;
-        state.historical = null;
-        state.historicalFromCache = false;
-        state.regionalGrid = null;
-        state.regionalContext = null;
-        state.hourly = null;
-        state.selectedForecastDayIndex = -1;
-        state.selectedObservedDayIndex = -1;
-        renderSelectedCity(citySummaryContentEl);
-        globeView.setCity(city);
-        loadCityHourly(city);
-        loadCityForecast(city);
-        loadCityRegionalGrid(city);
-        loadCityHistorical(city);
+        selectCity(city, { syncSearchInput: false });
       },
       onError(error, retryFn) {
         state.activeError = error;
@@ -581,7 +674,7 @@ function bootstrap() {
     applyTranslations(document);
     languageToggle.rerender();
     searchBox.rerender();
-    renderSelectedCity(citySummaryContentEl);
+    syncFavoritesUI();
     hourlyStripView.rerender();
     renderRegionalContext(contextContainerEl);
     globeView.rerender();

@@ -293,6 +293,21 @@ export function createSearchBox(
   renderStatus();
 
   return {
+    setDisplayValue(text) {
+      clearTimeout(debounceTimer);
+      if (abortController) {
+        abortController.abort();
+        abortController = null;
+      }
+      inputEl.value = typeof text === 'string' ? text : '';
+      lastQuery = inputEl.value;
+      isLoading = false;
+      hasSearched = false;
+      suggestions = [];
+      updateClearButtonVisibility();
+      closeDropdown();
+      renderStatus();
+    },
     rerender() {
       renderStatus();
       if (dropdownOpen) {
