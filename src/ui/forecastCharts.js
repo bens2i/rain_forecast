@@ -802,6 +802,10 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
     tableSub.className = 'chart-card__subtitle';
     tableSub.textContent = t('forecast.tableSubtitle', {}, lang);
 
+    const swipeHint = document.createElement('p');
+    swipeHint.className = 'mobile-swipe-hint';
+    swipeHint.textContent = t('forecast.tableSwipeHint', {}, lang);
+
     const tableScroll = document.createElement('div');
     tableScroll.className = 'table-scroll';
 
@@ -893,6 +897,7 @@ export function createForecastChartsView(containerEl, { onForceRefresh, onDaySel
 
     tableCard.appendChild(tableHeading);
     tableCard.appendChild(tableSub);
+    tableCard.appendChild(swipeHint);
     tableCard.appendChild(tableScroll);
     containerEl.appendChild(tableCard);
   }

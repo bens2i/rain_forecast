@@ -613,6 +613,13 @@ body {
   padding: 16px;
 }
 
+.mobile-swipe-hint {
+  display: none;
+  margin: -6px 0 10px;
+  font-size: 0.74rem;
+  color: var(--accent-secondary);
+}
+
 .table-scroll {
   width: 100%;
   overflow-x: auto;
@@ -883,7 +890,7 @@ body {
   transition: opacity 0.25s ease;
 }
 
-/* Horizontal Next-Hours Strip */
+/* Mobile-First Next-Hours Table (3-hourly / hourly) */
 .hourly-view {
   display: flex;
   flex-direction: column;
@@ -903,76 +910,121 @@ body {
   color: var(--text-secondary);
 }
 
-.hourly-strip {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  padding: 2px 2px 8px;
-  scroll-snap-type: x proximity;
-  -webkit-overflow-scrolling: touch;
-}
-
-.hourly-slot {
-  flex: 0 0 104px;
-  scroll-snap-align: start;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 8px;
+.hourly-table-wrap {
+  width: 100%;
   border-radius: var(--radius-md);
-  background: var(--bg-input);
   border: 1px solid var(--border-subtle);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  background: var(--bg-input);
+  overflow: hidden;
 }
 
-.hourly-slot.is-wet {
-  border-color: rgba(56, 189, 248, 0.35);
+.hourly-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.86rem;
+}
+
+.hourly-table thead th {
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: rgba(17, 26, 46, 0.96);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.hourly-table thead th:nth-child(1) {
+  width: 26%;
+}
+
+.hourly-table thead th:nth-child(2) {
+  width: 34%;
+}
+
+.hourly-table thead th:nth-child(3) {
+  width: 22%;
+  text-align: center;
+}
+
+.hourly-table thead th:nth-child(4) {
+  width: 18%;
+  text-align: right;
+}
+
+.hourly-table tbody td {
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(36, 51, 82, 0.6);
+  vertical-align: middle;
+}
+
+.hourly-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.hourly-table tbody tr.is-wet {
   background: rgba(56, 189, 248, 0.06);
 }
 
-.hourly-slot__day {
-  font-size: 0.68rem;
+.hourly-table__day-row td {
+  padding: 6px 10px;
+  background: rgba(23, 35, 61, 0.85);
+  color: var(--accent-secondary);
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--accent-secondary);
-  line-height: 1;
+  letter-spacing: 0.05em;
 }
 
-.hourly-slot__time {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
+.hourly-table__time {
+  font-size: 0.84rem;
   font-weight: 600;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
-.hourly-slot__bar-track {
-  width: 14px;
-  height: 44px;
-  border-radius: 999px;
-  background: rgba(36, 51, 82, 0.55);
+.hourly-table__rain {
   display: flex;
-  align-items: flex-end;
-  overflow: hidden;
-  padding: 2px;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.hourly-slot__bar-fill {
-  width: 100%;
-  border-radius: 999px;
-  transition: height 0.25s ease;
-}
-
-.hourly-slot__mm {
-  font-family: var(--font-mono);
+.hourly-table__mm {
   font-size: 0.84rem;
   font-weight: 700;
   color: var(--text-secondary);
 }
 
-.hourly-slot__mm.has-rain {
+.hourly-table__mm.has-rain {
   color: var(--accent-primary);
+}
+
+.hourly-table__bar-track {
+  width: 100%;
+  max-width: 120px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(36, 51, 82, 0.65);
+  overflow: hidden;
+}
+
+.hourly-table__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.hourly-table__prob {
+  text-align: center;
+}
+
+.hourly-table__temp {
+  text-align: right;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .hourly-slot__prob {
@@ -980,14 +1032,14 @@ body {
   font-size: 0.74rem;
 }
 
-.hourly-slot__temp {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--text-muted);
+.hourly-expand-btn {
+  align-self: center;
+  min-width: 220px;
+  min-height: 38px;
 }
 
 .placeholder-box--compact {
-  min-height: 88px;
+  min-height: 84px;
   padding: 16px;
 }
 
@@ -1367,10 +1419,33 @@ body {
   }
 
   .app-header {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 14px;
-    gap: 12px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .app-header__brand {
+    gap: 10px;
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  .app-header__controls {
+    width: auto;
+    display: flex;
+    justify-content: flex-end;
+    margin-left: auto;
+  }
+
+  .app-header__subtitle {
+    display: none;
+  }
+
+  .mobile-swipe-hint {
+    display: block;
   }
 
   .error-banner {
@@ -1384,23 +1459,14 @@ body {
   }
 
   .app-header__title {
-    font-size: 1.12rem;
+    font-size: 1.06rem;
     line-height: 1.25;
   }
 
-  .app-header__subtitle {
-    font-size: 0.8rem;
-  }
-
-  .app-header__controls {
-    width: 100%;
-    display: flex;
-    justify-content: flex-end;
-  }
-
   .lang-toggle__btn {
-    min-height: 38px;
-    padding: 7px 14px;
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 0.76rem;
   }
 
   .search-input {
@@ -1454,12 +1520,39 @@ body {
   }
 
   .hourly-mode-group .segmented-control__btn {
-    min-height: 38px;
+    min-height: 40px;
   }
 
-  .hourly-slot {
-    flex: 0 0 94px;
-    padding: 9px 6px;
+  .hourly-table thead th,
+  .hourly-table tbody td {
+    padding: 8px 7px;
+  }
+
+  .hourly-table thead th:nth-child(1) {
+    width: 28%;
+  }
+
+  .hourly-table thead th:nth-child(2) {
+    width: 34%;
+  }
+
+  .hourly-table thead th:nth-child(3) {
+    width: 21%;
+  }
+
+  .hourly-table thead th:nth-child(4) {
+    width: 17%;
+  }
+
+  .hourly-table__time,
+  .hourly-table__mm,
+  .hourly-table__temp {
+    font-size: 0.78rem;
+  }
+
+  .hourly-expand-btn {
+    width: 100%;
+    min-height: 42px;
   }
 
   .globe-layer-btn {
@@ -1575,8 +1668,8 @@ body {
 
   .data-table th,
   .data-table td {
-    padding: 8px 10px;
-    font-size: 0.8rem;
+    padding: 7px 8px;
+    font-size: 0.78rem;
   }
 }
 
